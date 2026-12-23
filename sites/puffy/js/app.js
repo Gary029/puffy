@@ -3,7 +3,7 @@ import { HEALTHY, OXYGEN } from "./rules.js";
 import { PARTS } from "./parts.js";
 import { Partners } from "./partners.js";
 import { Library } from "./library.js";
-import { $, chatReady, el } from "./dom.js";
+import { $, chatReady, Clicks, el } from "./dom.js";
 
 /** The page. Its buttons and the agent's actions call the same Machine methods. */
 export class App {
@@ -11,10 +11,10 @@ export class App {
   static looking = false; // the visitor opened the machine
   static offers = null;
   static notice = "";
-  static waiting = 0; // partners that have not answered yet
+  static offersFor = null; // the part those answers are about
+  static waiting = []; // ids of partners that have not answered yet
   static talking = false; // Puffy is answering in the chat
   static pending = null; // the partner whose window is open
-  static movedAt = -1000; // when the last step appeared
 
   static async start() {
     Partners.askToOpen = async (name, open) => {
@@ -24,12 +24,11 @@ export class App {
     };
     Partners.guard();
     Partners.installPrompt();
-    App.machine.listeners.push(() => App.render());
+    Clicks.guard();
+    App.machine.listeners.push(() => { Clicks.moved(); App.render(); });
     Library.changed = (moved) => { App.render(); if (moved) { $("#now-title").focus({ preventScroll: true }); $("#now").scrollIntoView({ block: "nearest" }); } };
     App.setUp();
     App.sliders();
-    // The next button appears under the pointer, so a double click must not tick off a step nobody has read.
-    $("#now").addEventListener("click", (event) => { if (performance.now() - App.movedAt < 500) { event.stopPropagation(); event.preventDefault(); } }, true);
     App.render();
     try {
       await document.fonts.load('800 60px "Nunito Sans"'); // the control panel is drawn with it
@@ -43,17 +42,21 @@ export class App {
     }
   }
 
+  /** Drop what the partner sites said. An answer still on its way is then ignored. */
+  static forget() { App.offers = null; App.waiting = []; App.round = null; App.onForget(); }
+  static onForget() {}
+
   /** Stand beside another machine. */
   static use(id) {
     if (Library.job) Library.drop();
-    App.offers = null; App.waiting = 0; App.looking = false; App.notice = "";
+    App.forget(); App.looking = false; App.notice = "";
     App.machine.use(Library.get(id) ?? OXYGEN); App.setUp(); App.render(); $("#now-title").focus({ preventScroll: true }); scrollTo({ top: 0 });
   }
 
   /** The parts of the page that change with the machine: its name, its faults, where the guide comes from and its reports. */
   static setUp() {
     const { kit } = App.machine; const { guide } = kit;
-    const machines = Library.kits.map((k) => el("button", { type: "button", textContent: k === OXYGEN ? "Oxygen machine" : k.name, "aria-pressed": String(k === kit), onclick: () => App.use(k.id) }));
+    const machines = Library.kits.map((k) => el("button", { type: "button", textContent: k === OXYGEN ? "Oxygen machine" : k.name, "data-id": k.id, onclick: () => App.use(k.id) }));
     $("#machines").replaceChildren(...machines, el("button", { type: "button", className: "add", textContent: "Add a manual", onclick: () => Library.add() }));
     $("#examples").replaceChildren(...Object.entries(kit.scenarios).map(([id, { label }]) => el("button", { type: "button", textContent: label, onclick: () => App.show(id), "data-id": id })));
     $("#faults details").hidden = Boolean(guide); $("#faults h2").textContent = guide?.approvedBy ? "Choose another problem" : "Try another fault";
@@ -68,12 +71,15 @@ export class App {
     if (await App.dialog("Remove this guide?", [el("p", { textContent: `The guide for "${kit.name}" is deleted from this browser. You can add the manual again.` })], "Remove it", "Keep it")) { Library.remove(kit.id); App.use(OXYGEN.id); }
   }
 
-  static load(id) { App.offers = null; App.waiting = 0; App.looking = false; App.notice = ""; return App.machine.loadScenario(id); }
+  static load(id) { App.forget(); App.looking = false; App.notice = ""; return App.machine.loadScenario(id); }
   /** Load a fault from the list further down, and bring the machine back into view. */
   static show(id) { App.load(id); $("#now-title").focus({ preventScroll: true }); scrollTo({ top: 0 }); }
   /** A part inside the case is shown by opening the machine. A part on the outside is already in view. */
   static isInside(id) { return App.machine.kit.guide ? App.machine.kit.guide.parts.some((p) => p.id === id && p.place === "inside") : true; }
-  static look(open) { App.looking = open; App.render(); return { ok: true, showing: open ? "inside" : "outside" }; }
+  static look(open) {
+    App.looking = open; App.renderScene(); const button = $("#look"); if (button) button.textContent = App.isOpen() ? "See outside" : "Look inside"; // only the picture, so typed readings stay
+    return { ok: true, showing: open ? "inside" : "outside" };
+  }
 
   /** Mark a step done. The machine is closed for the last check, because it has to run. */
   static completeStep(id, answer) {
@@ -85,18 +91,20 @@ export class App {
 
   /** Save a part request only if that partner's own window gave the reference. The agent cannot invent one. */
   static recordPart(args) {
-    return Partners.confirmed.has(Partners.key(args)) ? App.machine.recordPart(args) : { ok: false, reason: `${args.source} has not confirmed that reference here, so nothing was saved.` };
+    return Partners.redeem(args, () => App.machine.recordPart(args));
   }
 
   static act(result, next) {
     App.notice = result.ok ? "" : result.reason;
-    if (result.ok) { next?.(); App.movedAt = performance.now(); }
+    if (result.ok) next?.();
     App.render();
     if (result.ok) $("#now-title").focus();
   }
 
   static render() {
     const m = App.machine; const { fault, currentStep: step } = m;
+    for (const tab of $("#machines").children) if (tab.dataset.id) tab.setAttribute("aria-pressed", String(!Library.job && tab.dataset.id === m.kit.id));
+    $("#faults").hidden = Boolean(Library.job); $(".facts").hidden = Boolean(Library.job || m.kit.guide?.approvedBy);
     if (Library.job) { App.renderJob(); return; }
     $("#status").textContent = m.asking ? "Not checked yet" : m.inService ? "Back in use" : fault ? "Out of use" : m.checked ? "Check passed" : "Not measured yet";
     $("#status").dataset.state = fault ? "bad" : "good";
@@ -141,7 +149,7 @@ export class App {
       if (step.kind === "part") App.renderPart(now, say, button);
     }
     if (fault && !App.no3d && (!m.kit.guide || m.kit.guide.parts.some((p) => p.place === "inside"))) {
-      const look = el("button", { type: "button", id: "look", className: "link", textContent: App.isOpen() ? "See outside" : "Look inside", onclick: () => { App.look(!App.looking); $("#look")?.focus(); } });
+      const look = el("button", { type: "button", id: "look", className: "link", textContent: App.isOpen() ? "See outside" : "Look inside", onclick: () => App.look(!App.looking) });
       const main = now.querySelector(":scope > .main"); const row = el("div", { className: "actions" });
       if (main) { main.replaceWith(row); row.append(main); } else now.append(row);
       row.append(look);
@@ -152,7 +160,8 @@ export class App {
 
   /** A manual is being turned into a guide. */
   static renderJob() {
-    const { job } = Library; const now = $("#now"); now.replaceChildren(); const { draft } = job;
+    const { job } = Library; const now = $("#now"); now.replaceChildren(); const { draft } = job; $("#source").hidden = true; $("#model-note").hidden = !draft;
+    $("#rule").textContent = "Every line of a new guide must be in the manual. Code looks for the quoted words and numbers, then a person compares each line with the page.";
     $("#status").textContent = "New guide"; $("#status").dataset.state = "good"; App.renderReadings();
     const title = { opening: "Opening the manual…", reading: "Puffy is reading the manual.", ready: "Check the guide before you use it.", failed: "Puffy could not make a guide." }[job.phase];
     now.append(el("p", { className: "count", textContent: job.title }), el("h1", { id: "now-title", tabIndex: -1, textContent: title }));
@@ -177,18 +186,18 @@ export class App {
     const specs = m.kit.measures.map(({ key, label, unit }) => [key, unit ? `${label}, ${unit}` : label]);
     const inputs = Object.fromEntries(specs.map(([key]) => [key, el("input", { type: "number", step: "any", inputMode: "decimal", required: true, name: key })]));
     const name = el("input", { type: "text", name: "technician", maxLength: 80, autocomplete: "name", required: true });
-    const knob = el("input", { type: "checkbox", name: "knob", checked: m.faultId !== "broken-knob" });
-    const fill = (values) => { for (const [key] of specs) inputs[key].value = values[key]; knob.checked = true; };
+    const knob = Object.fromEntries([["yes", "Yes"], ["no", "No, it slips"]].map(([value, label]) => [value, { label, input: el("input", { type: "radio", name: "knob", value }) }]));
+    const fill = (values) => { for (const [key] of specs) inputs[key].value = values[key]; knob.yes.input.checked = true; name.value ||= "Demo Technician"; };
     const demo = (text, values) => el("button", { type: "button", className: "plain", textContent: text, onclick: () => fill(values) });
     now.append(el("form", { className: "check-form", noValidate: true, oninput: () => { now.querySelector(".form-error").hidden = true; }, onsubmit: (event) => {
       event.preventDefault();
       const number = (key) => inputs[key].value.trim() === "" ? NaN : Number(inputs[key].value);
-      const result = m.submitCheck({ name: name.value, ...Object.fromEntries(specs.map(([key]) => [key, number(key)])), knobHolds: knob.checked });
-      if (result.ok) { App.looking = false; App.offers = null; App.act(result); return; }
+      const result = m.submitCheck({ name: name.value, ...Object.fromEntries(specs.map(([key]) => [key, number(key)])), ...(m.kit.asksKnob && { knobHolds: knob.yes.input.checked ? true : knob.no.input.checked ? false : undefined }) });
+      if (result.ok) { App.looking = false; App.forget(); App.act(result); return; }
       const alert = now.querySelector(".form-error"); alert.textContent = result.reason; alert.hidden = false; // keep what was typed
     } },
     el("div", { className: "measures" }, ...specs.map(([key, label]) => el("label", {}, label, inputs[key]))),
-    ...(m.faultId === "broken-knob" ? [el("label", { className: "tick" }, knob, "The new knob holds its setting")] : []),
+    ...(m.kit.asksKnob ? [el("fieldset", { className: "tick" }, el("legend", { textContent: "Does the flow knob hold its setting?" }), ...Object.values(knob).map(({ label, input }) => el("label", {}, input, label)))] : []),
     el("label", {}, "Measured by", name),
     el("p", { className: "notice form-error", role: "alert", hidden: true }),
     el("div", { className: "row" }, el("button", { type: "submit", className: "main", textContent: "Check the readings" })),
@@ -210,27 +219,20 @@ export class App {
       button("The part has arrived", () => App.act(m.partArrived()));
       say("This is a demo, so you can skip the wait.", "rule"); return;
     }
-    if (!App.offers) {
+    if (!App.offers || App.offersFor !== partId) {
       say(PARTS[partId].airPath ? `This part touches ${PARTS[partId].touches}, so only the manufacturer or another hospital may supply it.` : "This part does not touch the patient's air, so a workshop may make it.");
-      button("Find this part", () => App.askConsent(partId));
-      now.append(el("label", { className: "liar" }, el("input", { type: "checkbox", checked: Partners.lying, onchange: (event) => { Partners.lying = event.target.checked; } }), "Demo: make Tiga Workshop send a false offer")); return;
+      button("Find this part", () => App.find(partId)); return;
     }
-    const list = el("ul", { className: "offers", tabIndex: -1, "aria-label": "Answers from partner sites" });
-    for (const { partner, answer } of App.offers) {
-      const item = el("li", {}, el("strong", { textContent: partner.name }));
-      if (answer.ok) {
-        item.append(el("span", { textContent: `Ready ${answer.ready === "today" ? "today" : `in ${answer.ready}`}. ${answer.total}. ${answer.terms}` }),
-          el("button", { type: "button", textContent: `Request from ${partner.name}`, disabled: App.pending !== null, onclick: () => App.requestFrom(partner, partId) }));
-      } else {
-        const said = Partners.lies.get(partner.id);
-        if (said) { item.className = "refused"; item.append(el("q", { textContent: said })); }
-        item.append(el("span", { textContent: answer.reason }));
-      }
-      list.append(item);
-    }
-    if (App.offers.length) now.append(list);
-    if (App.waiting) say(App.offers.length ? "Waiting for the other sites…" : "Asking the sites you chose…", "rule");
-    else if (!App.pending) button("Ask again", () => App.askConsent(partId), "plain");
+    now.append(...App.talkWith(partId, App.offers, App.waiting, (partner, answer) => !answer.ok ? [] : App.pending === partner.name
+      ? [el("div", { className: "row" }, el("button", { type: "button", textContent: "Show the window", onclick: () => Partners.window?.focus() }), el("button", { type: "button", className: "link", textContent: "Close it and cancel", onclick: () => Partners.window?.close() }))]
+      : [el("button", { type: "button", textContent: `Request from ${partner.name}`, disabled: App.pending !== null, onclick: () => App.requestFrom(partner, partId) })]));
+    if (!App.waiting.length && !App.pending) button("Ask again", () => App.find(partId), "plain");
+  }
+
+  static async find(partId) {
+    const end = await App.askConsent(partId, () => { if (!App.offers.length) $("#now-title").focus(); });
+    if (end === "answered") $("#now .offers")?.focus({ preventScroll: true });
+    else if (end === "declined") { App.notice = "No site was contacted."; App.render(); document.querySelector("#now button")?.focus(); }
   }
 
   static dialog(title, body, yes, no, onYes) {
@@ -241,39 +243,60 @@ export class App {
         el("button", { type: "button", className: "main", textContent: yes, onclick: () => { onYes?.(); box.close("yes"); } }),
         el("button", { type: "button", className: "plain", textContent: no, onclick: () => box.close("no") })));
       box.addEventListener("close", () => { box.remove(); resolve(box.returnValue === "yes"); });
-      document.body.append(box); box.showModal();
+      document.body.append(box); box.showModal(); Clicks.moved();
     });
   }
 
-  static async askConsent(partId) {
-    const boxes = Partners.ALL.map((p) => el("input", { type: "checkbox", checked: true, value: p.id }));
-    const agreed = await App.dialog("Ask these sites?", [
-      el("p", { textContent: `They will be sent only this: "${PARTS[partId].name}, quantity 1". Nothing about the hospital, the unit or a patient.` }),
-      ...Partners.ALL.map((p, i) => el("label", { className: "pick" }, boxes[i], el("span", {}, el("strong", { textContent: p.name }), ` ${p.about}`))),
-    ], "Ask them", "Not now");
-    const ids = boxes.filter((b) => b.checked).map((b) => b.value);
-    if (!agreed || !ids.length) { App.notice = "No site was contacted."; App.render(); document.querySelector("#now button")?.focus(); return; }
-    const version = App.machine.version;
-    const round = App.round = {}; const current = () => App.round === round && App.machine.version === version;
-    App.notice = ""; App.offers = []; App.waiting = ids.length; App.render(); $("#now-title").focus();
+  /** The question on every page of this site that sends words to another site. Resolves with the chosen ids, or null. */
+  static async consent(partId, partners = Partners.ALL, note = []) {
+    const boxes = partners.map((p) => el("input", { type: "checkbox", checked: true, value: p.id }));
+    const agreed = await App.dialog(partners.length > 1 ? "Ask these sites?" : `Ask ${partners[0].name}?`, [...note,
+      el("p", { textContent: `${partners.length > 1 ? "They" : "It"} will be sent only this: "${PARTS[partId].name}, quantity 1". Nothing about the hospital, the unit or a patient.` }),
+      ...partners.map((p, i) => el("label", { className: "pick" }, boxes[i], el("span", {}, el("strong", { textContent: p.name }), ` ${p.about}`))),
+    ], partners.length > 1 ? "Ask them" : "Ask it", "Not now");
+    const ids = boxes.filter((b) => b.checked).map((b) => b.value); return agreed && ids.length ? ids : null;
+  }
+
+  /** Ask the sites the visitor picks. The answers belong to this job and this part. Resolves with "answered", "declined" or "stale". */
+  static async askConsent(partId, show = () => {}) {
+    const ids = await App.consent(partId);
+    if (!ids) return "declined";
+    const { job } = App.machine; const round = App.round = {}; const current = () => App.round === round && App.machine.job === job;
+    App.notice = ""; App.offers = []; App.offersFor = partId; App.waiting = ids; App.render(); show();
     // Show each answer when it arrives, so one slow site does not hold up the others.
     await Partners.ask(ids, partId, (result) => {
       if (!current()) return; // the job changed while asking
-      App.offers = Partners.rank([...App.offers, result]); App.waiting -= 1; App.render();
-      if (!App.waiting) $(".offers")?.focus({ preventScroll: true });
+      App.offers = Partners.rank([...App.offers, result]); if (App.offers.at(-1) !== result) Clicks.moved();
+      App.waiting = App.waiting.filter((id) => id !== result.partner.id); App.render(); show();
     });
+    return current() ? "answered" : "stale";
+  }
+
+  /** The conversation with the other sites: what Puffy asked, who is still answering and what each one said. */
+  static talkWith(partId, answers, waiting, extra = () => []) {
+    const list = el("ul", { className: "offers", tabIndex: -1, "aria-label": "Answers from partner sites" }, ...answers.map(({ partner, answer }) => {
+      const item = el("li", {}, el("strong", { textContent: partner.name }));
+      const said = answer.refused && Partners.lies.get(partner.id);
+      if (said) { item.className = "refused"; item.append(el("q", { textContent: said })); }
+      item.append(el("span", { textContent: answer.ok ? `Ready ${answer.ready === "today" ? "today" : `in ${answer.ready}`}. ${answer.total}. ${answer.terms}` : answer.reason }), ...extra(partner, answer));
+      return item;
+    }));
+    const names = Partners.ALL.filter((p) => waiting.includes(p.id)).map((p) => p.name);
+    return [el("p", { className: "asked" }, el("strong", { textContent: "Puffy asked" }), ` "Can you supply 1 ${PARTS[partId].name.toLowerCase()}?"`), ...(answers.length ? [list] : []),
+      ...(names.length ? [el("p", { className: "rule", textContent: `Waiting for ${names.join(" and ")}…` })] : []),
+      el("p", { className: "rule", textContent: "No AI used. Puffy's own code asked, and checked every answer." })];
   }
 
   static async requestFrom(partner, partId) {
     if (App.pending) return;
     App.pending = partner.name;
-    App.notice = `Finish the request in the ${partner.name} window.`; App.render();
+    App.notice = `Finish the request in the ${partner.name} window.`; App.render(); $("#now-title").focus({ preventScroll: true });
     let answer;
     try { answer = await Partners.request(partner, partId); }
     catch { answer = { ok: false, reason: `The ${partner.name} window was blocked or closed before the request was finished. If you had already confirmed it there, check with them first.` }; }
-    App.pending = null;
+    App.pending = null; Partners.window = null;
     if (!answer?.ok) { App.notice = typeof answer?.reason === "string" ? answer.reason.slice(0, 300) : "The partner gave no answer Puffy can read."; App.render(); $("#now-title").focus(); return; }
-    App.act(App.recordPart({ partId, source: partner.name, reference: answer.reference }), () => { App.offers = null; });
+    App.act(App.recordPart({ partId, source: partner.name, reference: answer.reference }), () => App.forget());
     // The partner did confirm, so never lose the reference when this page can no longer use it.
     if (App.machine.part?.reference !== answer.reference) { App.notice = `${partner.name} confirmed reference ${String(answer.reference).slice(0, 12)}, but Puffy could not add it to this job. Contact them to cancel it.`; App.render(); }
   }
@@ -309,7 +332,7 @@ export class App {
   static renderReadings() {
     const { reading: r, kit } = App.machine; const rows = Library.job ? [] : kit.rows(r); $("#readings").hidden = !rows.length;
     $("#readings").replaceChildren(...rows.map(({ name, value, bad, normal, but, unknown }) => el("div", { className: bad ? "bad" : "" },
-      el("dt", { textContent: name }), el("dd", {}, el("b", { textContent: unknown ? "Not measured" : value }), el("span", { textContent: unknown ? `should be ${normal}` : !bad ? "normal" : but ? `but ${but}` : `should be ${normal}` })))));
+      el("dt", { textContent: name }), el("dd", {}, el("b", { textContent: unknown ? "Not measured" : value }), el("span", { textContent: unknown ? `should be ${normal}` : !bad ? normal ? `normal, ${normal}` : "normal" : but ? `but ${but}` : `should be ${normal}` })))));
     if (kit !== OXYGEN) return;
     for (const input of document.querySelectorAll("#sliders input")) {
       input.type === "checkbox" ? input.checked = r[input.name] : input.value = r[input.name];
@@ -331,7 +354,7 @@ export class App {
     }
     $("#sliders").append(el("button", { type: "button", className: "plain", textContent: "Set all to normal", onclick: () => App.set(HEALTHY) }));
   }
-  static set(values) { App.offers = null; App.waiting = 0; App.looking = false; App.notice = ""; return App.machine.setReading(values); }
+  static set(values) { App.forget(); App.looking = false; App.notice = ""; return App.machine.setReading(values); }
 
   /** Real public failure reports from the US FDA. The page works without them. */
   static async reports(kind) {

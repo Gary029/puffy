@@ -138,6 +138,7 @@ export class Machine {
       if (!Number.isFinite(value) || value < from || value > to) return refuse(from === -1e6 ? `Enter the ${label.toLowerCase()} as a number.` : `Enter the ${label.toLowerCase()} between ${from} and ${to}.`);
       measured[key] = value;
     }
+    if (this.kit.asksKnob && typeof knobHolds !== "boolean") return refuse("Say if the flow knob holds its setting.");
     if (this.faultId) this.job.tried.push(this.faultId);
     this.reset(this.kit.judge(measured, { knobHolds, faultId: this.faultId, resume: this.job.resume }));
     this.job.checks.push({ name: name.trim(), ...measured, passed: this.fault === null, result: this.fault?.name ?? "All readings in range" });

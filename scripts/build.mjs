@@ -104,6 +104,7 @@ async function buildSite(site, shared, mount, baseManifest) {
   await cp(src, out, { recursive: true, filter: (f) => !/(data|theme)\.\w+\.(js|css)$/.test(path.basename(f)) });
   await cp(path.join(kit, "runtime"), path.join(out, "runtime"), { recursive: true });
   await cp(at("sites/shared/parts.js"), path.join(out, "js/parts.js"));
+  await cp(at("sites/shared/webmcp.js"), path.join(out, "js/webmcp.js"));
   await cp(at("sites/shared/base.css"), path.join(out, "base.css"));
   await cp(at("node_modules/@fontsource-variable/baloo-2/files/baloo-2-latin-wght-normal.woff2"), path.join(out, "fonts/baloo.woff2"));
   await cp(at("node_modules/@fontsource-variable/nunito-sans/files/nunito-sans-latin-wght-normal.woff2"), path.join(out, "fonts/nunito-sans.woff2"));

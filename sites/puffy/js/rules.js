@@ -123,6 +123,7 @@ const RANGES = { flow: [0, 8], pressure: [0, 100], purity: [21, 96], temp: [10, 
 export const OXYGEN = {
   id: "oxygen", name: "Oxygen concentrator", unit: "OC-04", faults: FAULTS, scenarios: SCENARIOS, start: SCENARIOS["blocked-filter"].reading, diagnose,
   measures: [["purity", "Oxygen", "%"], ["flow", "Air flow", "L/min"], ["pressure", "Pressure", "kPa"], ["temp", "Heat", "°C"]].map(([key, label, unit]) => ({ key, label, unit, from: RANGES[key][0], to: RANGES[key][1] })),
+  asksKnob: true, // after every repair: a knob nobody looked at must not count as a good one
   judge: (values, { knobHolds }) => ({ ...HEALTHY, ...values, knobHolds: knobHolds === true }),
   readings: (r) => ({ power: r.power ? "on" : "off", flow: `${r.flow} L/min of ${r.flowSet} set`, pressure: `${r.pressure} kPa`, oxygen: `${r.purity}%`, temperature: `${r.temp} °C`, flowKnob: r.knobHolds ? "holds its setting" : "slips" }),
   rows: (r) => [

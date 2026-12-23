@@ -2,15 +2,15 @@ import { OXYGEN } from "./rules.js";
 import { SUCTION } from "./suction.js";
 import { approved, kitFrom, leftOut, readSaved, toApprove, verify } from "./guide.js";
 import { Manual } from "./manual.js";
-import { el } from "./dom.js";
+import { Clicks, el } from "./dom.js";
 
 const SAVED = "puffy-guides";
 const store = { get: () => { try { return localStorage.getItem(SAVED) || "[]"; } catch { return "[]"; } }, set: (v) => { try { localStorage.setItem(SAVED, JSON.stringify(v)); } catch { /* storage is off: the guide lasts until the page closes */ } } };
 
 /** The machines Puffy can stand beside, and the way a new one gets in: read, check, approve. */
 export class Library {
-  static mine = readSaved(store.get());
-  static kits = [OXYGEN, kitFrom(SUCTION), ...Library.mine.map(kitFrom)];
+  static saved = () => readSaved(store.get()); // read again each time, because another tab may have changed it
+  static kits = [OXYGEN, kitFrom(SUCTION), ...Library.saved().map(kitFrom)];
   static manual = null; // the PDF that is open
   static job = null; // {phase: "opening" | "reading" | "ready" | "failed", title, draft, refused, tries, note, example}
   static changed = () => {}; // the page draws itself again
@@ -18,10 +18,10 @@ export class Library {
 
   static get(id) { return Library.kits.find((k) => k.id === id); }
   static keep(guide) {
-    let { id } = guide; for (let n = 2; Library.get(id); n += 1) id = `${guide.id}-${n}`;
-    const kept = { ...guide, id }; Library.mine.push(kept); store.set(Library.mine); Library.kits.push(kitFrom(kept)); return id;
+    const saved = Library.saved(); let { id } = guide; for (let n = 2; Library.get(id) || saved.some((g) => g.id === id); n += 1) id = `${guide.id}-${n}`;
+    const kept = { ...guide, id }; store.set([...saved, kept]); Library.kits.push(kitFrom(kept)); return id;
   }
-  static remove(id) { Library.mine = Library.mine.filter((g) => g.id !== id); store.set(Library.mine); Library.kits = Library.kits.filter((k) => k.id !== id); }
+  static remove(id) { store.set(Library.saved().filter((g) => g.id !== id)); Library.kits = Library.kits.filter((k) => k.id !== id); }
 
   /** Choose a file. Nothing is sent before the person has read where the words go. */
   static add() {
@@ -37,7 +37,7 @@ export class Library {
           : el("button", { type: "button", className: "main", textContent: "Read it", onclick: () => { if (!file.files[0]) { error.textContent = "Choose a PDF first."; error.hidden = false; return; } go(() => Library.read(file.files[0])); } }),
         el("button", { type: "button", className: "plain", textContent: "Use an example", onclick: () => go(() => Library.example()) }),
         el("button", { type: "button", className: "plain", textContent: "Not now", onclick: () => box.close() })));
-    box.addEventListener("close", () => box.remove()); document.body.append(box); box.showModal();
+    box.addEventListener("close", () => box.remove()); document.body.append(box); box.showModal(); Clicks.moved();
   }
 
   static async open(file, title) {
@@ -103,6 +103,7 @@ export class Library {
         const top = await manual.draw(canvas, item.source.page, item.source.quote, Math.max(sheet.clientWidth - 2, 300)); if (top !== null) sheet.scrollTop = Math.max(0, top * canvas.clientHeight - sheet.clientHeight * 0.35);
       };
       const show = () => {
+        Clicks.moved(); // the next line appears under the pointer
         const item = items[at]; sheet.hidden = !item; box.classList.toggle("last", !item);
         if (item) {
           const answer = (yes) => () => { answers.set(item.key, yes); at += 1; show(); };

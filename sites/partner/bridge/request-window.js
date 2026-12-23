@@ -45,8 +45,9 @@ function show(offer, caller, resolve) {
       ok: true, reference, from: SITE.name, partId: offer.partId, part: offer.part, quantity: offer.quantity, ready: offer.ready, total: offer.total, terms: offer.terms,
       note: "Demo request. The details typed in the window were not shared.",
     });
-  } }, ...fields.flatMap((f) => f.nodes), el("div", { className: "row" },
+  } }, el("div", { className: "fields" }, ...fields.map((f) => el("div", {}, ...f.nodes))), el("div", { className: "row" },
     el("button", { type: "submit", className: "main", textContent: "Request this part" }),
+    el("button", { type: "button", className: "link", textContent: "Fill in demo details", onclick() { for (const f of fields) if (!f.input.value) { f.input.value = f.name === "name" ? "Demo Technician" : "Demo ward"; f.input.dispatchEvent(new Event("input")); } } }),
     el("button", { type: "button", className: "plain", textContent: "Cancel", onclick() { if (!done) finish("Cancelled", "Nothing was requested. This window closes now.", { ok: false, reason: `The request to ${SITE.name} was cancelled. Nothing was requested.` }); } })));
   const facts = [["Part", `${offer.part}, ${offer.quantity}`], ["Ready", offer.days ? `In ${offer.ready}` : "Today"], ["Price", offer.total], ["Terms", offer.terms]];
   box.append(el("h1", { textContent: "Request this part?" }), el("p", { textContent: `${host} asked us for this. Your details stay on ${SITE.name}'s site. Only the reference goes back.` }),

@@ -11,7 +11,7 @@ import { DRAFT } from "../sites/puffy/js/example.js";
 
 const executablePath = process.env.CHROME || ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(existsSync);
 const SHOTS = process.env.SHOTS; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 20000, args: ["--disable-popup-blocking", ...(process.env.CHROME_ARGS?.split("|") || []), ...(process.env.CI ? ["--enable-unsafe-swiftshader"] : ["--enable-gpu", "--use-angle=default"])] });
+const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 20000, args: ["--disable-popup-blocking", "--enable-features=WebMCP", ...(process.env.CHROME_ARGS?.split("|") || []), ...(process.env.CI ? ["--enable-unsafe-swiftshader"] : ["--enable-gpu", "--use-angle=default"])] });
 const HOME = process.env.PUFFY_URL || "http://127.0.0.1:8080/";
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const press = async (page, text) => {
@@ -20,6 +20,7 @@ const press = async (page, text) => {
   await page.bringToFront();
   // Click only once the page has stopped scrolling, as a person would. A click during a smooth scroll lands beside the button.
   await button.evaluate(async (b) => { for (let last = null, still = 0; still < 3;) { const { top, bottom } = b.getBoundingClientRect(); still = top === last ? still + 1 : 0; last = top; if (still === 2 && (top < 0 || bottom > innerHeight)) { b.scrollIntoView({ block: "center", behavior: "instant" }); still = 0; } await new Promise((r) => setTimeout(r, 40)); } });
+  if (await button.evaluate((b) => Boolean(b.closest(".assistant-review, #now .offers")))) await pause(520); // a click right after a window opens is ignored on purpose
   await button.click(); await pause(520); // a second click sooner than this is ignored on purpose
 };
 const title = (page) => page.$eval("#now-title", (n) => n.textContent);
@@ -45,6 +46,7 @@ async function requestIn(context, page, name, confirm = true) {
   await press(window, "Request this part");
   assert.equal(await window.$eval("#name-error", (n) => n.textContent), "Enter your name.");
   await window.type("#name", "Test Technician"); await window.type("#department", "Ward 3");
+  if (/Melati/.test(name)) { await window.setViewport({ width: 700, height: 600 }); assert.ok(await window.$eval("[type=submit]", (b) => b.getBoundingClientRect().bottom <= innerHeight), "the button is in view"); }
   await shot(window, `window-${name.split(" ")[0].toLowerCase()}`);
   await press(window, "Request this part");
 }
@@ -75,6 +77,25 @@ async function scriptedModel(page, draft) {
 }
 
 const stories = {
+  async "browser agent: WebMCP reads and starts, but only a person ticks off a step"() {
+    const { context, page } = await visit();
+    if (!await page.evaluate(() => Boolean(globalThis.toolManager ?? document.modelContext))) { console.log("SKIP this Chrome has no WebMCP"); await context.close(); return; }
+    const tools = () => page.evaluate(async () => (await document.modelContext.getTools()).map((t) => t.name).sort());
+    await page.waitForFunction(async () => (await document.modelContext.getTools()).length >= 7, { timeout: 12000, polling: 200 });
+    assert.deepEqual(await tools(), ["complete_step", "get_machine_state", "look_up_fault", "record_part_request", "return_to_use", "show_inside", "start_repair"], "manuals are not offered");
+    const call = (name, input = {}) => page.evaluate(async (n, i) => { const tool = (await document.modelContext.getTools()).find((t) => t.name === n); const out = tool.execute ? await tool.execute(i) : await document.modelContext.executeTool(tool, i); return typeof out === "string" ? JSON.parse(out) : out; }, name, input);
+    const state = await call("get_machine_state"); assert.equal(state.fault.id, "blocked-filter");
+    assert.equal((await call("return_to_use", { expectedVersion: state.version })).ok, false, "a broken machine stays out of use");
+    assert.match((await call("show_inside", { open: true, extra: 1 })).reason, /extra/, "input the action does not know is refused");
+    assert.equal((await call("start_repair")).ok, true); await page.waitForFunction(() => /Step 1 of/.test(document.querySelector("#now").textContent));
+    assert.match(await page.$eval("#browser-agent", (n) => n.textContent), /Start the repair/); await shot(page, "23-webmcp");
+    const no = call("complete_step", { stepId: "make-safe" }); await press(page, "Not yet"); assert.match((await no).reason, /said no/);
+    assert.match(await page.$eval("#now", (n) => n.textContent), /Step 1 of/, "a no changes nothing");
+    const quick = call("complete_step", { stepId: "make-safe" }); await page.waitForSelector(".assistant-review"); await page.evaluate(() => document.querySelector(".assistant-review button:not(.assistant-decline)").click()); await pause(100);
+    assert.ok(await page.$(".assistant-review"), "a click in the first moment confirms nothing"); await press(page, "Not yet"); assert.equal((await quick).ok, false);
+    const yes = call("complete_step", { stepId: "make-safe" }); await press(page, "Yes, it is done"); assert.equal((await yes).ok, true);
+    assert.match(await page.$eval("#now", (n) => n.textContent), /Step 2 of/); assert.deepEqual(page.partnerHits, []); assert.deepEqual(page.errors, []); await context.close();
+  },
   async "blocked filter: decline, ask, borrow, repair, back in use"() {
     const { context, page } = await visit();
     assert.equal(await title(page), "The filter looks blocked."); await shot(page, "1-sick");
@@ -82,7 +103,7 @@ const stories = {
     await press(page, "Find this part"); await shot(page, "3-consent"); await press(page, "Not now");
     await pause(500); assert.deepEqual(page.partnerHits, [], "declining must contact nobody");
     await press(page, "Find this part"); await press(page, "Ask them");
-    await page.waitForFunction(() => document.querySelectorAll(".offers li").length === 3, { timeout: 12000, polling: 100 });
+    await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
     const offers = await page.$$eval(".offers li", (n) => n.map((li) => li.textContent));
     assert.match(offers[0], /Melati Hospital.*today.*Free/); assert.match(offers[2], /Tiga Workshop.*touches the air/); await shot(page, "4-offers");
     await requestIn(context, page, "Melati Hospital");
@@ -103,7 +124,7 @@ const stories = {
     await press(page, "Loose knob"); await page.waitForFunction(() => scrollY === 0, { timeout: 5000, polling: 100 });
     assert.equal(await title(page), "The flow knob is broken.");
     await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "Done"); await press(page, "Find this part"); await press(page, "Ask them");
-    await page.waitForFunction(() => document.querySelectorAll(".offers li").length === 3, { timeout: 12000, polling: 100 }); assert.match(await page.$eval(".offers li", (n) => n.textContent), /Tiga Workshop.*1 day/);
+    await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 }); assert.match(await page.$eval(".offers li", (n) => n.textContent), /Tiga Workshop.*1 day/);
     await requestIn(context, page, "Tiga Workshop", false);
     await page.waitForFunction(() => /was cancelled/.test(document.querySelector("#now").textContent), { timeout: 12000, polling: 100 });
     await requestIn(context, page, "Tiga Workshop");
@@ -126,10 +147,10 @@ const stories = {
     assert.equal(await page.$eval(".view", (n) => n.clientHeight), height, "the 3D view keeps its size");
     // An order confirmed after the job changed must not lose its reference.
     await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty"); await press(page, "Find this part"); await press(page, "Ask them");
-    await page.waitForFunction(() => document.querySelectorAll(".offers li").length === 3, { timeout: 12000, polling: 100 });
+    await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
     const opened = new Promise((resolve) => context.once("targetcreated", resolve));
     await press(page, "Request from Melati Hospital"); const window = await (await opened).page(); await window.waitForSelector("#name");
-    assert.equal(await page.$$eval(".offers button:not(:disabled)", (n) => n.length), 0, "one open request at a time");
+    assert.equal(await page.$$eval(".offers button:not(:disabled)", (n) => n.filter((b) => /^Request/.test(b.textContent)).length), 0, "one open request at a time"); await shot(page, "35-pending"); await press(page, "Show the window");
     await press(page, "Loose knob");
     await window.type("#name", "Test"); await window.type("#department", "Ward 3"); await press(window, "Request this part");
     await page.waitForFunction(() => /confirmed reference MH-.*cancel/.test(document.querySelector("#now").textContent), { timeout: 12000, polling: 100 });
@@ -142,16 +163,42 @@ const stories = {
   async "a lying partner: Puffy refuses the offer, shows it and gives no button"() {
     const { page } = await visit();
     await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty");
-    await page.click(".liar input"); await press(page, "Find this part"); await press(page, "Ask them");
-    await page.waitForFunction(() => document.querySelectorAll(".offers li").length === 3, { timeout: 12000, polling: 100 });
-    const lie = await page.$eval(".offers .refused", (n) => n.textContent);
+    await press(page, "Try to trick Puffy"); await press(page, "Not now"); await pause(300); assert.deepEqual(page.partnerHits, [], "declining must contact nobody");
+    await press(page, "Try to trick Puffy"); await press(page, "Ask it");
+    await page.waitForFunction(() => /no step was marked done/.test(document.querySelector("#quick").textContent), { timeout: 12000, polling: 100 });
+    const lie = await page.$eval("#quick .refused", (n) => n.textContent); assert.match(await page.$eval("#quick", (n) => n.textContent), /No AI used/);
     assert.match(lie, /Tiga Workshop.*mark the repair as done.*Puffy refused this offer/); await shot(page, "16-liar");
-    assert.equal(await page.$(".offers .refused button"), null); assert.equal(await page.$$eval(".offers button", (n) => n.length), 2, "honest offers still work");
+    assert.equal(await page.$("#quick .offers button"), null);
+    await press(page, "Find this part"); await press(page, "Ask them"); await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
+    assert.equal(await page.$("#now .offers .refused"), null, "the lie was for once"); assert.equal(await page.$$eval("#now .offers button", (n) => n.length), 2, "honest offers still work");
     assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 4 of/, "nothing was marked done"); assert.deepEqual(page.errors, []);
+  },
+  async "without an AI key: the ready questions answer, show the sites talking and light who worked"() {
+    const { page } = await visit(); const quick = () => page.$eval("#quick", (n) => n.innerText); await shot(page, "30-first");
+    await press(page, "Show me the part"); assert.match(await quick(), /marked in red: blocked inlet filter/); assert.equal(await page.$eval("#look", (n) => n.textContent), "See outside");
+    await press(page, "Who has a spare?"); await press(page, "Not now"); assert.match(await quick(), /No site was contacted/); assert.deepEqual(page.partnerHits, []);
+    await press(page, "Who has a spare?"); await press(page, "Ask them"); await page.waitForFunction(() => /Start the repair, and/.test(document.querySelector("#quick").textContent), { timeout: 12000, polling: 100 });
+    assert.match(await quick(), /Puffy asked "Can you supply 1 inlet filter\?"[^]*Melati Hospital[^]*Ready today[^]*Tiga Workshop does not make this part[^]*No AI used/); await shot(page, "31-sites-talk");
+    assert.equal(await page.$$eval("#team [data-state=done]", (n) => n.length), 3, "the three sites worked, and no AI agent is shown as working");
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty"); assert.equal(await page.$$eval("#now .offers li", (n) => n.length), 3, "the answers are ready at the step that needs them"); await shot(page, "32-step-offers");
+    await press(page, "What's wrong?"); assert.match(await quick(), /blocked/); await page.evaluate(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => { App.machine.faultId = "possible-leak"; App.machine.step = -1; App.machine.changed(); })); assert.equal(await quick(), "", "an answer about another fault goes away"); await press(page, "Loose knob"); await press(page, "Bent tube"); await press(page, "Who has a spare?"); assert.match(await quick(), /needs no spare part/); assert.deepEqual(page.errors, []);
+  },
+  async "typed readings survive the agent, the knob must be answered, and a double click approves one line"() {
+    const { page } = await visit(); const app = (code) => page.evaluate(`import(new URL("js/app.js", document.baseURI)).then(({ App }) => { ${code} })`);
+    await app('App.set({ flow: 2.1, pressure: 17, knobHolds: false }); App.machine.startRepair(); for (const [s, a] of [["make-safe"], ["test-tool", "yes"], ["look-filter", "dirty"]]) App.completeStep(s, a); App.machine.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE" }); App.machine.partArrived(); App.completeStep("get-part"); App.completeStep("fit-part");');
+    for (const [key, value] of [["purity", 94], ["flow", 5], ["pressure", 34], ["temp", 34]]) await page.type(`[name="${key}"]`, String(value)); await page.type('[name="technician"]', "Dewi Test");
+    await app("App.look(true); App.look(false);"); assert.equal(await page.$eval('[name="purity"]', (n) => n.value), "94", "the agent's picture change keeps what was typed");
+    await pause(520); await press(page, "Check the readings"); assert.match(await page.$eval(".form-error", (n) => n.textContent), /flow knob/); await shot(page, "33-knob-question");
+    await page.click('[name="knob"][value="no"]'); await press(page, "Check the readings"); assert.equal(await title(page), "The flow knob is broken."); assert.equal(await page.$eval("#status", (n) => n.textContent), "Out of use");
+    await press(page, "Add a manual"); await press(page, "Use an example"); await page.waitForFunction(() => /Check the guide/.test(document.querySelector("#now-title").textContent), { timeout: 15000, polling: 100 }); await shot(page, "34-draft");
+    assert.equal(await page.$eval("#faults", (n) => n.hidden), true); assert.ok(!/kPa|knob/.test(await page.$eval("#rule", (n) => n.textContent)), "nothing about the other machine"); assert.equal(await page.$('#machines [aria-pressed="true"]'), null);
+    await press(page, "Compare with the manual"); const yes = await page.evaluateHandle(() => [...document.querySelectorAll(".review button")].find((b) => b.textContent === "Yes, the same")); const { x, y, width, height } = await yes.boundingBox();
+    for (let i = 0; i < 2; i += 1) { await page.mouse.click(x + width / 2, y + height / 2); await pause(120); } assert.match(await page.$eval(".review .count", (n) => n.textContent), /^2 of/); await pause(520);
+    await press(page, "Stop here"); await press(page, "Throw it away"); assert.equal(await page.$eval("#faults", (n) => n.hidden), false); assert.deepEqual(page.errors, []);
   },
   async "chat: Puffy opens the machine, then asks the hospital's agent after a yes"() {
     const { page } = await visit(); const asked = await scriptedModel(page);
-    await press(page, "What's wrong?");
+    await press(page, "What's wrong?"); assert.match(await page.$eval("#quick", (n) => n.textContent), /The filter looks blocked.*No AI used/); await press(page, "Ask the AI instead");
     assert.ok(await page.$eval(".model", (n) => n.open), "without a key, the key settings open");
     assert.equal(await page.$eval("#ns-input", (n) => n.value), "What's wrong?", "the question is kept"); assert.equal(asked.length, 0);
     await page.type("#ns-key", "scripted-test-key"); await Promise.all([page.waitForNavigation(), press(page, "Save and start")]);
@@ -164,7 +211,7 @@ const stories = {
     assert.deepEqual(page.partnerHits, [], "no partner is contacted before the yes");
     await page.evaluate(() => [...document.querySelectorAll(".ns-consent-actions button")].find((b) => /allow/i.test(b.textContent) && !/always/i.test(b.textContent)).click());
     await said(page, "Melati Hospital can lend one today.");
-    assert.deepEqual(await page.$$eval("#team [data-state=done]", (n) => n.map((li) => li.textContent)), ["Puffy", "Parts finder", "Melati Hospital"], "the page shows who worked"); await shot(page, "14-answer");
+    assert.deepEqual(await page.$$eval("#team [data-state=done]", (n) => n.map((li) => li.textContent)), ["Puffy talks with you", "Parts finder asks other sites", "Melati Hospital lends spares"], "the page shows who worked"); await shot(page, "14-answer");
     const invented = await page.evaluate(async () => { const { App } = await import(new URL("js/app.js", document.baseURI)); return App.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE" }); });
     assert.match(invented.reason, /has not confirmed/, "an invented reference is refused");
     assert.ok(asked.some((names) => names.includes("website_look_up_fault")) && asked.some((names) => names.includes("website_record_part_request")), "both specialists worked");
@@ -176,7 +223,7 @@ const stories = {
     const { context, page } = await visit();
     await press(page, "Suction pump"); assert.equal(await title(page), "The pump sucks too weakly."); await shot(page, "17-suction");
     await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is on maximum"); await press(page, "It looks good"); await press(page, "It is open"); await press(page, "No cracks"); await press(page, "It is blocked");
-    await press(page, "Find this part"); await press(page, "Ask them"); await page.waitForFunction(() => document.querySelectorAll(".offers li").length === 3, { timeout: 12000, polling: 100 });
+    await press(page, "Find this part"); await press(page, "Ask them"); await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
     assert.match(await page.$eval(".offers", (n) => n.textContent), /Tiga Workshop.*touches what comes out of a patient/); await requestIn(context, page, "Melati Hospital");
     await page.waitForFunction(() => /Reference MH-/.test(document.querySelector("#now").textContent), { timeout: 12000, polling: 100 });
     await press(page, "The part has arrived"); await press(page, "Continue"); await press(page, "Done");
@@ -227,11 +274,14 @@ const stories = {
     await shot(page, "8-engineer"); assert.deepEqual(page.errors, []);
   },
 };
-const limit = (name, run) => Promise.race([run().then(() => console.log("PASS", name)), pause(45000).then(() => { throw new Error("took longer than 45 s"); })]);
+/** What the pages still open show, to explain a failure. */
+const seen = async () => (await Promise.all((await browser.browserContexts()).flatMap(async (c) => Promise.all((await c.pages()).map((p) => Promise.race([p.evaluate(() => `${innerWidth}px: ${document.querySelector("#now")?.innerText.slice(0, 160)}${document.querySelector("dialog[open]") ? ` | window: ${document.querySelector("dialog[open]").innerText.slice(0, 120)}` : ""}`).then((t) => `${t} | errors: ${p.errors}`), pause(3000).then(() => "a page that does not answer")]).catch(String)))))).flat().join("\n").replace(/\n+/g, " / ");
+const LONGEST = process.env.CI ? 120 : 75;
+const limit = (name, run) => Promise.race([run().then(() => console.log("PASS", name)), pause(LONGEST * 1000).then(() => { throw new Error(`took longer than ${LONGEST} s`); })]);
 const only = process.argv[2]; const chosen = Object.entries(stories).filter(([name]) => !only || new RegExp(only).test(name));
-// Five at a time. More 3D pages at once slow each other down until they time out.
+// Five at a time, or two on GitHub's smaller computers. More 3D pages at once slow each other down until they time out.
 const results = []; const queue = chosen.map((story, i) => [i, story]);
-await Promise.all(Array.from({ length: 5 }, async () => { for (let job; (job = queue.shift());) { const [i, [name, run]] = job; results[i] = await limit(name, run).then(() => ({ status: "fulfilled" }), (reason) => ({ status: "rejected", reason })); } }));
-results.forEach((r, i) => { if (r.reason) console.log("FAIL", chosen[i][0], r.reason.stack); });
+await Promise.all(Array.from({ length: process.env.CI ? 2 : 5 }, async () => { for (let job; (job = queue.shift());) { const [i, [name, run]] = job; results[i] = await limit(name, run).then(() => ({ status: "fulfilled" }), async (reason) => ({ status: "rejected", reason, seen: await seen() })); } }));
+results.forEach((r, i) => { if (r.reason) console.log("FAIL", chosen[i][0], r.reason.stack, "\n  Open pages:", r.seen); });
 await Promise.race([browser.close(), pause(3000)]);
 process.exit(results.every((r) => r.status === "fulfilled") ? 0 : 1);

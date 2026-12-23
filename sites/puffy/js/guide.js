@@ -5,7 +5,15 @@ export const PLACES = ["inside", "front", "side", "top"];
 export const CASES = ["tall", "box", "flat"];
 const MOST = { parts: 10, problems: 6, checks: 8 };
 // Work a hospital technician must not do from a guide, whatever the manual or the AI says.
-const ENGINEER = /\b(fuses?|circuit|wiring|wires?|rewire|solder\w*|capacitors?|transformers?|mains voltage|high voltage|live parts?|multimeter|inside the (housing|cabinet|case|unit)|(open|remove|unscrew|take off) the (housing|cabinet|casing|case|enclosure|outer cover|back cover|shroud)|motor brush\w*|control board|main board)\b/i;
+const OUTSIDE = "filter|jar|cup|bottle|tank|battery|water|humidifier"; // the cover of one of these is not part of the housing
+const ENGINEER = new RegExp([
+  String.raw`\b(fuses?|circuits?|wiring|wires?|rewire|solder\w*|capacitors?|transformers?|relays?|pcbs?|power suppl(y|ies)|terminals?|(mains|high|live) voltage|mains (cable|lead|cord|wire)s?|internal|live parts?|multimeter|(motor|carbon) brush\w*|(control|main) boards?|bypass\w*|cut-?outs?)\b`,
+  String.raw`\belectrical (connections?|connectors?|parts?|components?|contacts?|systems?)\b`,
+  String.raw`\binside the (housing|cabinet|case|unit|machine|motor|pump)\b`, String.raw`\b(replace|change|fit) the brushes\b`, String.raw`\b(remove|undo|loosen|unscrew|take out)\b[^.;]{0,30}\bscrews?\b`,
+  String.raw`\bopen (up )?(the |this )?(machine|unit|device|motor|pump|compressor)\b`,
+  String.raw`\b(disassemble|dismantle|take apart|replace|repair|change|swap|oil|lubricate) (the |a |its )?(\w+ )?(motor|compressor|pump|machine|unit|device)s?\b(?! (filter|tube|hose|jar))`,
+  String.raw`\b(open|remove|unscrew|unfasten|undo|unclip|detach|slide|lift|pry|take|pull|pop)\b[^.;]{0,40}(?<!\b(in|${OUTSIDE}) )\b(housing|cabinet|casing|case|enclosure|shroud|shell|panel|cover|lid|plate)s?\b(?! ((off|of|from) )+(the )?(${OUTSIDE}))`,
+].join("|"), "i");
 
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const line = (v, max) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -37,10 +45,10 @@ export function pageOf(quote, page, pages) {
 export function verify(draft, pages) {
   const refused = []; const no = (what, reason) => { refused.push({ what: line(what, 160) || "An empty line", reason }); return null; };
   const list = (v, max) => Array.isArray(v) ? v.filter(plain).slice(0, max) : [];
-  const source = (item, what) => {
+  const source = (item, what, answers = "") => {
     const quote = line(item.quote, 2000); const page = pageOf(quote, Number(item.page) || 0, pages);
     if (!page) return no(what, "The manual has no such sentence. Copy the quote word for word from one page.");
-    const known = numbers(quote); const made = numbers(what).find((n) => !known.includes(n));
+    const known = numbers(quote); const made = numbers(`${what} ${answers}`).find((n) => !known.includes(n));
     return made === undefined ? { page, quote } : no(what, `The number ${made} is not in the quoted sentence.`);
   };
   const parts = [];
@@ -58,7 +66,8 @@ export function verify(draft, pages) {
       if (!question || !fix || !bad || !good) { no(question || fix, "A check needs a question, what a problem looks like, what good looks like, and a fix."); continue; }
       // A name may be cut short. A repair may not, because the lost words could be the warning.
       if (question.length > 160 || fix.length > 240 || bad.length > 48 || good.length > 48) { no(question, "Too long. Use at most 160 letters for the question, 240 for the fix and 48 for each answer."); continue; }
-      const from = source(c, `${question} ${fix}`); if (!from) continue;
+      const from = source(c, `${question} ${fix}`, `${bad} ${good}`); if (!from) continue;
+      if (opposite(fix, from.quote)) { no(fix, "The quoted words say the opposite. Look for a \"not\" or \"never\" that the fix lost or added."); continue; }
       const partId = slug(c.partId); const engineer = c.engineer === true || ENGINEER.test(`${question} ${fix} ${from.quote}`);
       checks.push({ id: `c${checks.length + 1}`, question, bad, good, fix, engineer, partId: parts.some((q) => q.id === partId) ? partId : null, source: from });
     }
@@ -102,7 +111,7 @@ export function leftOut(guide, pages, most = 20) {
       const warning = WARNS.test(sentence); if (!warning && !TELLS.test(sentence)) return;
       const whole = first && all[k + 1] ? `${sentence} ${all[k + 1]}` : sentence; const key = squash(sentence); if (seen.has(key)) return;
       const holder = lines.find((l) => l.quote.includes(key));
-      if (warning ? lines.some((l) => kept(sentence, l.said) >= 0.75) : holder || lines.some((l) => l.quote.length >= 12 && key.includes(l.quote) && l.quote.length >= key.length * 0.8) || lines.some((l) => l.page === i + 1 && kept(sentence, l.source) >= 0.85)) return;
+      if (warning ? lines.some((l) => repeats(sentence, l.said)) : holder || lines.some((l) => l.quote.length >= 12 && key.includes(l.quote) && l.quote.length >= key.length * 0.8) || lines.some((l) => l.page === i + 1 && kept(sentence, l.source) >= 0.85)) return;
       seen.add(key); if (first && all[k + 1]) seen.add(squash(all[k + 1]));
       found.push({ page: i + 1, text: whole.slice(0, 600), warning, at: holder?.at ?? null });
     });
@@ -110,6 +119,24 @@ export function leftOut(guide, pages, most = 20) {
   found.sort((a, b) => b.warning - a.warning || a.page - b.page);
   return { items: found.slice(0, most), more: Math.max(0, found.length - most) };
 }
+
+/** Saying no: the short words a draft loses most easily, and that turn a repair around. */
+const NOT = /\b(not|never|cannot|avoid\w*|forbidden|prohibited|no ?(one|body)|don.?t|can.?t|\w+n['’]t)\b/i;
+const stems = (v) => new Set([...wordsOf(v)].map((w) => w.replace(/(ing|ed|es|s|e)$/, "")));
+const covers = (want, have) => { const [a, b] = [[...stems(want)], stems(have)]; return a.length > 0 && a.filter((w) => b.has(w)).length / a.length >= 0.75; };
+/** One instruction at a time. What follows an "if" or a "but" is its own clause, so its "not" is not about the instruction before it. */
+const clauses = (text) => String(text).split(/[.!?;:]+(?:\s+|$)|\n+/).flatMap((s) => s.split(/^\s*(?:if|when|once|after|until|unless)\b/i.test(s) ? /,/ : /(?!)/))
+  .flatMap((s) => s.split(/\b(?:if|when|once|until|unless|but|because|while)\b/i)).filter((c) => wordsOf(c).size);
+/** Does a repair tell people to do what the manual forbids, or the other way round? Judged by its words, so it can miss some. */
+function opposite(fix, quote) {
+  const manual = clauses(quote);
+  return clauses(fix).some((c) => {
+    const same = manual.filter((m) => covers(c.replace(NOT, ""), m));
+    return same.length > 0 && same.every((m) => NOT.test(m) !== NOT.test(c));
+  });
+}
+/** A line repeats a warning only if it still says "not" about the same thing. */
+const repeats = (warning, said) => kept(warning, said) >= 0.75 && (!NOT.test(warning) || clauses(said).some((c) => NOT.test(c) && covers(warning.replace(NOT, ""), c)));
 
 /** Everything a person has to compare with the manual, one at a time. */
 export const toApprove = (guide) => [
@@ -123,15 +150,26 @@ export function approved(guide, keys, by, notes = []) {
   return { ...guide, problems, test: keys.includes("test") ? guide.test : null, approvedBy: line(by, 80), notes: notes.map(({ page, text, at }) => ({ page, text: line(text, 600), at })) };
 }
 
-/** A saved guide comes back from the browser's storage. Trust its shape only after looking. */
-export function readSaved(text) {
+const texts = (o, ...keys) => keys.every((k) => typeof o?.[k] === "string");
+/** One saved guide, or null. It must have the shape a review gives, and its test must have a limit. */
+function sound(g) {
   try {
-    const all = JSON.parse(text);
-    return all.filter((g) => plain(g) && /^my-[a-z0-9-]+$/.test(g.id) && g.approvedBy && typeof g.name === "string" && plain(g.look) && Array.isArray(g.parts) && g.problems.length
-      && g.problems.every((p) => p.checks.length && p.checks.every((c) => typeof c.question === "string" && typeof c.fix === "string" && c.source.page > 0))
-      && (g.notes === undefined || (Array.isArray(g.notes) && g.notes.every((n) => plain(n) && typeof n.text === "string" && n.page > 0)))
-      && (g.test === null || (g.test.source.page > 0 && g.test.measures.length)));
-  } catch { return []; }
+    const fine = plain(g) && /^my-[a-z0-9-]+$/.test(g.id) && texts(g, "name", "approvedBy") && g.approvedBy.trim() && plain(g.look) && g.parts.every((p) => texts(p, "id", "name")) && g.problems.length
+      && g.problems.every((p) => texts(p, "id", "name") && p.checks.length && p.checks.every((c) => texts(c, "id", "question", "bad", "good", "fix") && c.source.page > 0))
+      && (g.notes === undefined || g.notes.every((n) => texts(n, "text") && n.page > 0))
+      && (g.test === null || (typeof g.test.how === "string" && g.test.source.page > 0 && g.test.measures.length && g.test.measures.every((m) => texts(m, "key", "label", "unit") && [m.min, m.max].some(Number.isFinite))));
+    if (!fine) return null;
+    // Nothing saved can turn an engineer's work into a technician's.
+    const guide = { ...g, problems: g.problems.map((p) => ({ ...p, checks: p.checks.map((c) => ({ ...c, engineer: c.engineer === true || ENGINEER.test(`${c.question} ${c.fix} ${c.source.quote}`) })) })) };
+    kitFrom(guide); return guide;
+  } catch { return null; }
+}
+
+/** Saved guides come back from the browser's storage. Each is looked at on its own, so one damaged guide does not lose the others. */
+export function readSaved(text) {
+  let all = []; try { all = JSON.parse(text); } catch { /* damaged */ }
+  const seen = new Set();
+  return Array.isArray(all) ? all.map(sound).filter((g) => g && !seen.has(g.id) && seen.add(g.id)) : [];
 }
 
 /** The answers to "Do you have a working tool to test it?" No tool does not stop a repair. It does stop the machine from passing. */

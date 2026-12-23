@@ -26,13 +26,16 @@ export class Partners {
       const open = () => window.open(url, "_blank", "popup,width=700,height=720");
       const opened = Partners.direct ? open() : await Partners.askToOpen(name, open);
       if (!opened) throw new Error("The window did not open, so nothing was requested.");
-      return opened;
+      return Partners.window = opened;
     });
   }
 
+  static working = () => {}; // told when a partner site starts and ends its work, so the page can show it
+  static window = null; // the partner window that is open, so the page can bring it back or close it
   static lying = false; // the demo switch: Tiga Workshop's own site then sends a false offer
   static lies = new Map(); // what a refused partner said, by partner id. People can read it. No AI model does.
   static confirmed = new Set(); // references that really came back from a partner's own window
+  static used = new Set(); // references already saved, or given before. Each counts once
   static key = ({ source, partId, reference }) => `${source}|${partId}|${reference}`;
 
   /**
@@ -58,11 +61,10 @@ export class Partners {
     if (name === "find_part") {
       const kept = Partners.vet(partner, args.partId, answer, args.quantity);
       Partners.lies.delete(partner.id);
-      if (answer?.ok === true && !kept.ok) Partners.lies.set(partner.id, [answer.ready && `Ready ${answer.ready}`, answer.total, answer.terms].filter((w) => typeof w === "string").join(". ").slice(0, 200));
+      if (kept.refused) Partners.lies.set(partner.id, [answer?.ready && `Ready ${answer.ready}`, answer?.total, answer?.terms].filter((w) => typeof w === "string").join(". ").slice(0, 200));
       return kept;
     }
-    if (name === "request_part" && answer?.ok === true) Partners.confirmed.add(Partners.key({ source: partner.name, partId: args.partId, reference: answer.reference }));
-    return answer;
+    return name === "request_part" ? Partners.receipt(partner, args, answer) : { ok: false, reason: "Puffy does not use this action." };
   }
 
   static async call(partner, name, args, popup) {
@@ -73,23 +75,43 @@ export class Partners {
     } finally { client.dispose(); }
   }
 
-  /** Keep an answer only if it is complete, possible and allowed. Another site wrote it, so trust nothing. */
+  /**
+   * Keep an answer only if it is complete, possible and allowed. Another site wrote it, so trust nothing.
+   * What comes out is in Puffy's words. Only the terms are the partner's own, and they stay short.
+   */
   static vet(partner, partId, a, quantity = 1) {
-    if (!a || typeof a !== "object") return { ok: false, reason: "This site gave an answer Puffy cannot read." };
-    if (a.ok !== true) return { ok: false, reason: words(a.reason, 300) ? a.reason : "This site cannot supply the part." };
-    if (!canSupply(partner, partId)) return { ok: false, reason: `Puffy refused this offer. A workshop may not make a part that touches ${PARTS[partId]?.touches ?? "a patient"}.` };
-    if (a.partId !== partId || a.quantity !== quantity || !count(a.days, 365) || !count(a.priceEach, 1e9) || !words(a.ready, 40) || !words(a.total, 40) || !words(a.terms, 300)) {
-      return { ok: false, reason: "Puffy refused this offer, because its details do not add up." };
-    }
-    return a;
+    const no = (reason, refused = true) => ({ ok: false, from: partner.name, reason, ...(refused && { refused }) });
+    if (!a || typeof a !== "object") return no("This site gave an answer Puffy cannot read.");
+    const may = canSupply(partner, partId); const part = PARTS[partId];
+    if (a.ok !== true) return no(part && !may ? `${partner.name} does not make this part, because it touches ${part.touches}.` : `${partner.name} cannot supply this part now.`, false);
+    if (!may) return no(`Puffy refused this offer. A workshop may not make a part that touches ${part?.touches ?? "a patient"}.`);
+    if (a.partId !== partId || a.quantity !== quantity || !count(a.days, 365) || !count(a.priceEach, 1e9) || !words(a.ready, 40) || !words(a.total, 40) || !words(a.terms, 160)) return no("Puffy refused this offer, because its details do not add up.");
+    const price = a.priceEach * quantity;
+    return { ok: true, from: partner.name, partId, part: part.name, quantity, days: a.days, ready: a.days === 0 ? "today" : a.days === 1 ? "1 day" : `${a.days} days`, priceEach: a.priceEach, total: price ? `Rp ${price.toLocaleString("de-DE")}` : "Free", terms: a.terms.trim() };
+  }
+
+  /** What a partner's own window gave back. Only a real reference counts. */
+  static receipt(partner, { partId, quantity = 1 }, a) {
+    if (a?.ok !== true) return { ok: false, from: partner.name, reason: `The request to ${partner.name} was cancelled or refused in its window. No reference came back.` };
+    if (!new RegExp(`^${partner.prefix}-[A-Z0-9]{5}$`).test(a.reference)) return { ok: false, from: partner.name, reason: `${partner.name} gave a reference Puffy cannot read. Check with them before you ask again.` };
+    const key = Partners.key({ source: partner.name, partId, reference: a.reference });
+    if (Partners.used.has(key)) return { ok: false, from: partner.name, reason: `${partner.name} gave a reference it gave before. Check with them before you ask again.` };
+    Partners.used.add(key); Partners.confirmed.add(key);
+    return { ok: true, from: partner.name, partId, quantity, reference: a.reference };
+  }
+
+  /** Use a returned reference, once. */
+  static redeem(args, save) {
+    const key = Partners.key(args); if (!Partners.confirmed.has(key)) return { ok: false, reason: `${args.source} has not confirmed that reference here, so nothing was saved.` };
+    const result = save(); if (result.ok) Partners.confirmed.delete(key); return result;
   }
 
   /** Ask each partner the visitor chose. One that fails does not stop the others. */
   static ask(ids, partId, onAnswer = () => {}) {
     return Promise.all(PARTNERS.filter((p) => ids.includes(p.id)).map(async (partner) => {
-      let answer = { ok: false, reason: "This site did not answer." };
-      try { answer = Partners.vet(partner, partId, await Partners.call(partner, "find_part", { partId, quantity: 1 }, false)); } catch { /* keep the reason above */ }
-      onAnswer({ partner, answer });
+      let answer = { ok: false, reason: `${partner.name} did not answer.` }; Partners.working(partner, "working");
+      try { answer = await Partners.call(partner, "find_part", { partId, quantity: 1 }, false); } catch { /* keep the reason above */ } // guard() has checked the answer
+      Partners.working(partner, "done"); onAnswer({ partner, answer });
       return { partner, answer };
     }));
   }

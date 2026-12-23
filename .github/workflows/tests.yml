@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+
+  browser:
+    name: Stories in real Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Start the four sites
+        run: |
+          npm start > sites.log 2>&1 &
+          for port in 8080 8081 8082 8083; do curl --retry 30 --retry-delay 1 --retry-all-errors -sfo /dev/null "http://127.0.0.1:$port/"; done
+      - run: npm run test:browser
+      - name: Check that the AI scoring accepts right answers and rejects wrong ones (no real AI)
+        run: npm run test:ai -- --stand-in
+
+  official:
+    name: Organisers' conformance check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: cognizant-ai-labs/agentic-web, ref: 6d14439f0e3c311e83b48ed84ba0fb6fae1d0fb4, path: official, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Start the four sites
+        run: |
+          npm start > sites.log 2>&1 &
+          for port in 8080 8081 8082 8083; do curl --retry 30 --retry-delay 1 --retry-all-errors -sfo /dev/null "http://127.0.0.1:$port/"; done
+      - name: Check each site (without a key, so no request to a real AI)
+        run: |
+          for url in http://127.0.0.1:8080/ http://localhost:8081/ http://localhost:8082/ http://localhost:8083/; do node official/conformance/check_site.mjs "$url" --local-site; done
