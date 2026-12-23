@@ -14,7 +14,7 @@ export class Store {
     if (!part) return { ok: false, reason: "We do not know that part." };
     // Safety rule: no workshop makes a part that touches the patient's air.
     if (SITE.kind === "workshop" && part.airPath) {
-      return { ok: false, reason: `We do not make the ${part.name.toLowerCase()}, because it touches the air a patient breathes. Ask the manufacturer or another hospital.` };
+      return { ok: false, reason: `We do not make the ${part.name.toLowerCase()}, because it touches ${part.touches}. Ask the manufacturer or another hospital.` };
     }
     const offer = Object.hasOwn(SITE.offers, partId) ? SITE.offers[partId] : null;
     if (!offer) return { ok: false, reason: `We do not have the ${part.name.toLowerCase()}.` };

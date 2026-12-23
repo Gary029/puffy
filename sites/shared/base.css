@@ -5,19 +5,26 @@ html { scroll-behavior: smooth; scrollbar-color: var(--deep) transparent; accent
 ::selection { background: var(--deep); color: #fff; }
 input { caret-color: var(--deep); }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.55 "Nunito Sans", sans-serif; }
-h1, h2, .brand { font-family: "Baloo", sans-serif; line-height: 1.08; text-wrap: balance; }
+/* One font and five sizes: 3, 2, 1.5, 1.125 and 1rem. Baloo is only for a site's name. */
+:root { --edge: max(clamp(24px, 4.45vw, 64px), (100% - 1312px) / 2); }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.125rem/1.5 "Nunito Sans", sans-serif; }
+h1, h2 { font-weight: 800; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 3.4vw, 3rem); } h2 { font-size: 2rem; }
+.brand { font: 800 2rem/1 "Baloo", sans-serif; color: var(--ink); text-decoration: none; }
 a { color: var(--deep); font-weight: 700; text-underline-offset: .2em; text-decoration-thickness: 2px; }
 button { transition: background-color .16s ease-out, color .16s ease-out, transform .16s ease-out; }
 button:active { transform: scale(.97); }
 h1, h2, p, dd, li span { overflow-wrap: anywhere; }
-button { font: 700 1rem/1.2 "Nunito Sans", sans-serif; cursor: pointer; }
-.main { min-height: 52px; padding: 0 28px; border: 0; border-radius: 14px; background: var(--deep); color: #fff; font-size: 1.0625rem; }
+button { font: 700 1.125rem/1.2 "Nunito Sans", sans-serif; cursor: pointer; }
+.main { min-height: 56px; padding: 0 32px; border: 0; border-radius: 28px; background: var(--deep); color: #fff; }
 .main:hover { background: var(--ink); }
-.plain { min-height: 44px; padding: 0 18px; border: 2px solid var(--deep); border-radius: 14px; background: transparent; color: var(--deep); }
+.plain { min-height: 48px; padding: 0 22px; border: 2px solid var(--deep); border-radius: 28px; background: transparent; color: var(--deep); }
 .plain:hover { background: var(--deep); color: #fff; }
 :focus-visible { outline: 3px solid var(--alert); outline-offset: 3px; }
 h1:focus, h2:focus { outline: none; }
-.assistant, .facts, .safety { width: min(1080px, 100% - 48px); margin-inline: auto; }
+.link { border-radius: 6px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--deep); text-decoration: underline 2px; text-underline-offset: .25em; }
+.link:hover { color: var(--ink); }
+.assistant, .facts { box-sizing: border-box; margin-inline: 0; padding-inline: var(--edge); }
+.assistant > h2, .facts > h2 { margin: 0 0 8px; }
 .assistant-note { color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } button { transition: none; } button:active { transform: none; } }

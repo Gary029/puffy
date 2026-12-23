@@ -37,9 +37,9 @@ test("the main story runs from fault to back in use", () => {
   const m = new Machine();
   assert.equal(m.returnToUse(m.version).ok, false);
   assert.ok(m.startRepair().ok);
-  assert.ok(m.completeStep("make-safe").ok);
+  assert.ok(m.completeStep("make-safe").ok); assert.ok(m.completeStep("test-tool", "yes").ok);
   assert.equal(m.completeStep("check-again").ok, false, "steps cannot be skipped");
-  assert.ok(m.completeStep("open-cover").ok);
+  assert.ok(m.completeStep("look-filter", "dirty").ok);
   assert.equal(m.completeStep("get-part").ok, false, "no part yet");
   assert.equal(m.recordPart({ partId: "flow-knob", source: "x", reference: "MH-ABCDE" }).ok, false, "wrong part");
   assert.ok(m.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE" }).ok);
@@ -55,7 +55,7 @@ test("the main story runs from fault to back in use", () => {
 });
 
 test("an engineer's repair cannot be finished from the guide", () => {
-  const m = new Machine("low-oxygen");
+  const m = new Machine(); m.setReading({ power: false });
   m.startRepair(); m.completeStep("make-safe");
   assert.equal(m.completeStep("call-engineer").ok, false);
   assert.equal(m.returnToUse(m.version).ok, false);
@@ -94,7 +94,7 @@ test("a lying partner cannot get past Puffy", () => {
 });
 
 test("a part request needs a real partner, an allowed part and that partner's own reference", () => {
-  const at = () => { const m = new Machine(); m.startRepair(); m.completeStep("make-safe"); m.completeStep("open-cover"); return m; };
+  const at = () => { const m = new Machine(); m.startRepair(); m.completeStep("make-safe"); m.completeStep("test-tool", "yes"); m.completeStep("look-filter", "dirty"); return m; };
   const ask = (source, reference) => at().recordPart({ partId: "inlet-filter", source, reference }).ok;
   assert.equal(ask("Tiga Workshop", "TW-ABCDE"), false);
   assert.equal(ask("Melati Hospital", "AW-ABCDE"), false);
@@ -102,10 +102,54 @@ test("a part request needs a real partner, an allowed part and that partner's ow
   assert.equal(ask("Melati Hospital", "MH-ABCDE"), true);
 });
 
+test("sliders alone never pass a machine", () => {
+  const m = new Machine(); assert.ok(m.setReading(HEALTHY).ok);
+  assert.equal(m.fault, null); assert.equal(m.returnToUse(m.version).ok, false, "nobody measured it");
+  assert.ok(m.submitCheck(GOOD).ok); assert.ok(m.returnToUse(m.version).ok);
+});
+
+test("every partner answer is screened, and only a returned reference counts", () => {
+  const hospital = Partners.ALL.find((p) => p.id === "hospital"); const args = { partId: "inlet-filter", quantity: 2 }; const good = Hospital.find("inlet-filter", 2);
+  assert.equal(Partners.screen(hospital.origin, { name: "find_part", args }, good).ok, true);
+  assert.equal(Partners.screen(hospital.origin, { name: "find_part", args }, { ...good, priceEach: -1 }).ok, false);
+  const claim = { source: "Melati Hospital", partId: "inlet-filter", reference: "MH-ABCDE" };
+  Partners.screen("https://stranger.example", { name: "request_part", args }, { ok: true, reference: "MH-ABCDE" });
+  assert.equal(Partners.confirmed.has(Partners.key(claim)), false);
+  Partners.screen(hospital.origin, { name: "request_part", args }, { ok: true, reference: "MH-ABCDE" });
+  assert.equal(Partners.confirmed.has(Partners.key(claim)), true);
+});
+
+test("low oxygen: every outside check first, then a hand-over that says what is ruled out", () => {
+  const m = new Machine("low-oxygen"); m.startRepair();
+  for (const [id, saw] of [["make-safe"], ["test-tool", "yes"], ["flow-setting"], ["wash-filter"]]) assert.ok(m.completeStep(id, saw).ok);
+  assert.match(m.completeStep("look-filter").reason, /dirty, clean/, "the guide needs to know what they saw");
+  for (const odd of ["constructor", "__proto__", 1]) assert.equal(m.completeStep("look-filter", odd).ok, false);
+  assert.ok(m.completeStep("look-filter", "clean").ok);
+  assert.equal(m.currentStep.id, "straighten", "a clean filter needs no part");
+  m.completeStep("straighten"); assert.ok(m.submitCheck({ ...GOOD, purity: 72 }).ok);
+  assert.equal(m.faultId, "oxygen-inside", "the same checks are not suggested twice");
+  assert.equal(m.state().alreadyChecked.length, 4); assert.ok(m.state().fault.needsEngineer);
+  assert.equal(m.returnToUse(m.version).ok, false);
+});
+
+test("a dirty filter found under low oxygen can fix the machine", () => {
+  const m = new Machine("low-oxygen"); m.startRepair();
+  for (const [id, saw] of [["make-safe"], ["test-tool", "yes"], ["flow-setting"], ["wash-filter"], ["look-filter", "dirty"]]) assert.ok(m.completeStep(id, saw).ok);
+  assert.ok(m.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE" }).ok); m.partArrived();
+  for (const id of ["get-part", "fit-part", "straighten"]) assert.ok(m.completeStep(id).ok);
+  assert.ok(m.submitCheck(GOOD).ok); assert.ok(m.returnToUse(m.version).ok);
+});
+
+test("low pressure means the filter first, and a leak only when the filter is clean or new", () => {
+  const m = new Machine(); m.startRepair(); m.completeStep("make-safe"); m.completeStep("test-tool", "yes"); m.completeStep("look-filter", "clean");
+  assert.equal(m.faultId, "possible-leak"); assert.equal(m.currentStep.kind, "stop");
+  assert.equal(diagnose(SCENARIOS["blocked-filter"].reading, ["blocked-filter"]), "possible-leak");
+});
+
 test("a repair that blows air but not oxygen stays out of use", () => {
   const m = new Machine("kinked-tube"); m.startRepair();
   assert.equal(m.submitCheck(GOOD).ok, false, "steps come first");
-  m.completeStep("make-safe"); m.completeStep("straighten");
+  m.completeStep("make-safe"); m.completeStep("test-tool", "yes"); m.completeStep("straighten");
   for (const bad of [{ name: " " }, { purity: NaN }, { purity: 150 }, { flow: undefined }, { temp: "34" }]) assert.equal(m.submitCheck({ ...GOOD, ...bad }).ok, false);
   assert.ok(m.submitCheck({ ...GOOD, purity: 72 }).ok);
   assert.equal(m.faultId, "low-oxygen");
@@ -113,4 +157,86 @@ test("a repair that blows air but not oxygen stays out of use", () => {
   assert.equal(m.job.checks[0].passed, false);
   assert.equal(m.job.before.flow, 1.6, "the record keeps the first readings");
   assert.ok(!JSON.stringify(m.state()).includes("Test Technician"), "the agent never sees the name");
+});
+
+/* Guides made from a manual */
+import { approved, kitFrom, leftOut, readSaved, toApprove, verify } from "../dist/puffy/js/guide.js";
+import { SUCTION } from "../dist/puffy/js/suction.js";
+import { DRAFT } from "../dist/puffy/js/example.js";
+import { Manual } from "../dist/puffy/js/manual.js";
+const PAGES = ["Embun N1. Main parts.", `Troubleshooting. Little or no mist. ${DRAFT.problems.flatMap((p) => p.checks).filter((c) => !/piston/.test(c.quote)).map((c) => c.quote).join(" ")}`, `Test. ${DRAFT.finalCheck.quote}`];
+const one = (change) => ({ ...DRAFT, problems: [{ name: "Little or no mist", checks: [{ ...DRAFT.problems[0].checks[0], ...change }] }] });
+
+test("a guide keeps only lines the manual really has", () => {
+  const { guide, refused } = verify(DRAFT, PAGES);
+  assert.equal(toApprove(guide).length, 7); assert.equal(refused.length, 1); assert.match(refused[0].what, /oil the piston/); assert.match(refused[0].reason, /no such sentence/);
+  assert.equal(verify(one({ fix: "Straighten it within 90 minutes." }), PAGES).guide.problems.length, 0, "an invented number is refused");
+  assert.equal(verify(one({ quote: "Air" }), PAGES).guide.problems.length, 0, "a quote too short to prove anything is refused");
+  assert.equal(verify(one({ page: 9 }), PAGES).guide.problems[0].checks[0].source.page, 2, "a wrong page number is corrected");
+  assert.equal(verify({ ...DRAFT, finalCheck: { ...DRAFT.finalCheck, min: 100 } }, PAGES).guide.test, null, "a test limit that is not in the manual is refused");
+  assert.equal(verify(one({ fix: `Straighten the tube. ${"Then look again. ".repeat(20)}Never use a needle.` }), PAGES).guide.problems.length, 0, "a repair is refused, never cut short");
+  for (const junk of [null, 7, "x", {}, { problems: "x", parts: [null] }, { problems: [{ name: "a", checks: [null, 5] }] }]) assert.equal(verify(junk, PAGES).guide.problems.length, 0);
+});
+
+test("electrical and inside work always goes to an engineer, whatever the AI says", () => {
+  for (const fix of ["Replace the fuse.", "Open the housing and look.", "Check the wiring.", "Remove the cover of the unit, then solder the capacitor."]) assert.equal(verify(one({ fix, engineer: false }), PAGES).guide.problems[0].checks[0].engineer, true, fix);
+  const kit = kitFrom(approved(verify(DRAFT, PAGES).guide, toApprove(verify(DRAFT, PAGES).guide).map((i) => i.key), "Dewi"));
+  assert.ok(!kit.faults["does-not-start"].steps.some((s) => /fuse/i.test(s.text)), "no step tells the technician to do it");
+});
+
+test("only approved lines are used, and without an approved test no machine passes", () => {
+  const { guide } = verify(DRAFT, PAGES); const keys = toApprove(guide).map((i) => i.key).filter((k) => k !== "test");
+  const kit = kitFrom(approved(guide, keys.slice(0, 1), "Dewi")); assert.deepEqual(Object.keys(kit.scenarios), ["little-or-no-mist"]);
+  const m = new Machine("little-or-no-mist", kit); m.startRepair(); m.completeStep("make-safe"); m.completeStep("c1-look", "problem"); m.completeStep("c1-fix");
+  assert.equal(m.faultId, "no-test"); assert.equal(m.currentStep.kind, "stop"); assert.equal(m.submitCheck({ name: "Dewi" }).ok, false); assert.equal(m.returnToUse(m.version).ok, false);
+});
+
+test("a repair that did not work goes on with the manual's next check, then to an engineer", () => {
+  const m = new Machine("weak-suction", kitFrom(SUCTION)); const bad = { name: "Dewi", m1: 50 };
+  assert.equal(m.fault.name, "Weak suction"); m.startRepair(); m.completeStep("make-safe"); m.completeStep("test-tool", "yes"); m.completeStep("regulator-look", "problem"); m.completeStep("regulator-fix");
+  assert.equal(m.currentStep.kind, "test"); assert.equal(m.submitCheck({ name: "Dewi" }).ok, false, "a missing number is refused"); m.submitCheck(bad);
+  assert.equal(m.returnToUse(m.version).ok, false); m.startRepair(); m.completeStep("make-safe"); assert.equal(m.currentStep.id, "tubing-look");
+  for (const id of ["tubing", "overflow", "jar"]) m.completeStep(`${id}-look`, "fine");
+  m.completeStep("filter-look", "problem"); assert.equal(m.recordPart({ partId: "suction-filter", source: "Tiga Workshop", reference: "TW-ABCDE" }).ok, false);
+  assert.ok(m.recordPart({ partId: "suction-filter", source: "Melati Hospital", reference: "MH-ABCDE" }).ok); m.partArrived(); m.completeStep("filter-part"); m.completeStep("filter-fix"); m.submitCheck(bad);
+  assert.equal(m.faultId, "hand-over"); assert.equal(m.fault.engineer, true);
+  const ok = new Machine("weak-suction", kitFrom(SUCTION)); ok.startRepair(); ok.completeStep("make-safe"); ok.completeStep("test-tool", "yes"); ok.completeStep("regulator-look", "problem"); ok.completeStep("regulator-fix"); ok.submitCheck({ name: "Dewi", m1: 88 });
+  assert.ok(ok.returnToUse(ok.version).ok);
+});
+
+test("every step of every guide leads somewhere, and the readings of a new machine start unknown", () => {
+  const mine = kitFrom(approved(verify(DRAFT, PAGES).guide, toApprove(verify(DRAFT, PAGES).guide).map((i) => i.key), "Dewi"));
+  for (const kit of [kitFrom(SUCTION), mine]) for (const { steps } of Object.values(kit.faults)) for (const s of steps) for (const { goto, fault } of [s, ...Object.values(s.answers || {})]) { if (goto) assert.ok(steps.some((t) => t.id === goto), goto); if (fault) assert.ok(kit.faults[fault], fault); }
+  const m = new Machine("", mine); assert.equal(m.asking, true); assert.equal(m.fault, null); assert.match(m.state().status, /choose a problem/); assert.equal(m.returnToUse(m.version).ok, false); assert.equal(m.startRepair().ok, false);
+});
+
+test("a damaged saved guide is ignored, and long manuals are read best page first", () => {
+  const good = { ...approved(verify(DRAFT, PAGES).guide, ["little-or-no-mist/c1"], "Dewi"), manual: { title: "x" } };
+  assert.equal(readSaved(JSON.stringify([good, { id: "my-x" }, null, 3])).length, 1); for (const text of ["", "{", "null", "5"]) assert.deepEqual(readSaved(text), []);
+  const pages = Array.from({ length: 200 }, (_, i) => i === 150 ? "Troubleshooting. Problem, cause, remedy. Check and replace." : "Introduction. ".repeat(90));
+  const { pages: chosen, others } = Manual.pick(pages); assert.ok(chosen.some((p) => p.page === 151)); assert.ok(chosen.reduce((n, p) => n + p.text.length, 0) <= 24000); assert.ok(others.length <= 60);
+  assert.deepEqual(Manual.pick(pages, [3, 999]).pages.map((p) => p.page), [3]);
+});
+
+test("Puffy notices a lost warning, and shows it with its own step", () => {
+  const pages = [`${PAGES[0]}\n\nBefore any work\n\nDisconnect the patient.`, PAGES[1], PAGES[2]]; const { guide } = verify(DRAFT, pages);
+  const { items } = leftOut(guide, pages); const needle = items.find((i) => /needle/.test(i.text)); const patient = items.find((i) => /Disconnect the patient/.test(i.text));
+  assert.equal(needle.at, "little-or-no-mist/c2"); assert.ok(needle.warning && patient.warning, "a page no check quotes still counts for 'before any work'");
+  const kept = structuredClone(DRAFT); kept.problems[0].checks[1].fix += " Never clear the nozzle with a needle.";
+  assert.ok(!leftOut(verify(kept, pages).guide, pages).items.some((i) => /needle/.test(i.text)), "a warning the fix repeats is not asked again");
+  const many = [pages[0], `${pages[1]} ${Array.from({ length: 30 }, (_, i) => `Never touch part number ${i + 10}.`).join(" ")}`, pages[2]];
+  const long = leftOut(guide, many); assert.equal(long.items.length, 20); assert.ok(long.more >= 10, "what did not fit is counted, not hidden");
+  const kit = kitFrom(approved(guide, toApprove(guide).map((i) => i.key), "Dewi", [needle, patient])); const steps = kit.faults["little-or-no-mist"].steps;
+  assert.deepEqual(steps.filter((s) => s.notes?.some((n) => /needle/.test(n.text))).map((s) => s.id), ["c2-fix"]);
+  assert.match(steps[0].notes[0].text, /Disconnect the patient/);
+  const without = kitFrom(approved(guide, ["little-or-no-mist/c1", "test"], "Dewi", [needle])); assert.match(without.faults["little-or-no-mist"].steps[0].notes[0].text, /needle/, "a warning is not lost when its own line was left out");
+});
+
+test("without a working test tool the repair goes on, but the machine never passes", () => {
+  for (const [m, id, saw, good] of [[new Machine("kinked-tube"), "straighten", undefined, GOOD], [new Machine("weak-suction", kitFrom(SUCTION)), "regulator-look", "problem", { name: "Dewi", m1: 88 }]]) {
+    m.startRepair(); m.completeStep("make-safe"); assert.equal(m.currentStep.id, "test-tool"); assert.equal(m.toolFound().ok, false);
+    m.completeStep("test-tool", "no"); m.completeStep(id, saw); m.completeStep("regulator-fix");
+    assert.equal(m.untested, true); assert.equal(m.submitCheck(good).ok, false); assert.equal(m.returnToUse(m.version).ok, false); assert.match(m.state().testTool, /missing/);
+    assert.ok(m.toolFound().ok); assert.ok(m.submitCheck(good).ok); assert.ok(m.returnToUse(m.version).ok);
+  }
 });

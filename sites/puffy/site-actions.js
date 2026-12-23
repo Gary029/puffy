@@ -1,23 +1,31 @@
 // What the agent can do on this page. Each action calls the method the page's buttons use.
 import { App } from "./js/app.js";
-import { FAULTS } from "./js/rules.js";
 import { PART_IDS } from "./js/parts.js";
 import { PARTNERS } from "./js/config.js";
-import { lookUpFault } from "./js/fault-facts.js";
+import { factsOf, lookUpFault } from "./js/fault-facts.js";
+import { Library } from "./js/library.js";
+import { CASES, PLACES, SHAPES } from "./js/guide.js";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
-const STEP_IDS = [...new Set(Object.values(FAULTS).flatMap((f) => f.steps.map((s) => s.id)))];
+const text = (maxLength, description) => ({ type: "string", maxLength, description });
+const object = (required, properties, description) => ({ type: "object", additionalProperties: false, required, properties, ...(description && { description }) });
+const page = { type: "integer", minimum: 1, description: "The page the quote is on." };
+const quote = text(2000, "The sentence or table row that says this, copied word for word from that page.");
 
 export function registerActions(actions) {
   actions.register({
     name: "get_machine_state", effect: "read", inputSchema: none,
-    description: "Read Puffy's readings, the fault the site's rules found, the current repair step, any part request and the version. Call it before answering about this machine, and again in each turn that needs it: the technician can also use the page.",
-    execute: () => App.machine.state(),
+    description: "Read the machine's readings, the fault the site's rules found, the current repair step, what is already checked, any part request, the partner sites' links and the version. Call it before answering about this machine, and again in each turn that needs it: the technician can also use the page.",
+    execute: () => ({ ...App.machine.state(), partners: PARTNERS.map(({ name, origin }) => ({ name, link: `${origin}/` })) }),
   });
-  actions.register(lookUpFault());
+  actions.register(lookUpFault({
+    description: "Read the guide for one fault of the machine on the page: the rule that finds it, why it happens, the part and every step. Call it for questions about a fault other than the current one. A wrong faultId returns the list of right ones.",
+    inputSchema: object(["faultId"], { faultId: text(60, "The fault's id, such as kinked-tube.") }),
+    execute: ({ faultId }) => { const { faults } = App.machine.kit; return Object.hasOwn(faults, faultId) ? factsOf(faults[faultId]) : { ok: false, reason: "This machine has no such fault.", faultIds: Object.keys(faults) }; },
+  }));
   actions.register({
     name: "show_inside", effect: "write",
-    description: "Only when the technician asks, open the 3D machine to show the faulty part, or close it. Changes only the picture.",
+    description: "Open the 3D machine to show the faulty part when you explain the current fault or the technician wants to see it, or close it when they ask. Changes only the picture.",
     inputSchema: { type: "object", additionalProperties: false, required: ["open"], properties: { open: { type: "boolean", description: "True to open, false to close." } } },
     execute: ({ open }) => App.look(open),
   });
@@ -29,12 +37,15 @@ export function registerActions(actions) {
   actions.register({
     name: "complete_step", effect: "irreversible",
     description: "Only when the technician says they have done the current step, mark it done. The browser asks the technician to confirm. The last check is not yours: the technician enters the measured readings on the page. Use the stepId from website_get_machine_state in this turn. The site refuses any other step. Returns the next step.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["stepId"], properties: { stepId: { type: "string", enum: STEP_IDS, description: "The current step's stepId." } } },
-    execute: ({ stepId }) => App.machine.completeStep(stepId),
+    inputSchema: { type: "object", additionalProperties: false, required: ["stepId"], properties: {
+      stepId: text(60, "The current step's stepId."),
+      answer: text(20, "Only for a step that lists answers: the key of the answer that matches what the technician said they see."),
+    } },
+    execute: ({ stepId, answer }) => App.completeStep(stepId, answer),
   });
   actions.register({
     name: "record_part_request", effect: "write",
-    description: "Only when the technician asks for a part and a partner has returned a reference, save that reference on this page. Never make one up.",
+    description: "Only when the technician asks for a part and a partner has returned a reference, save that reference on this page. The site refuses one that did not come from the partner's own window.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["partId", "source", "reference"],
       properties: {
@@ -43,11 +54,31 @@ export function registerActions(actions) {
         reference: { type: "string", maxLength: 12, description: "The partner's exact reference, such as MH-ABCDE." },
       },
     },
-    execute: (args) => App.machine.recordPart(args),
+    execute: (args) => App.recordPart(args),
+  });
+  actions.register({
+    name: "read_manual", effect: "read",
+    description: "Read the text of the PDF manual the technician just added: first the pages most likely to hold problems, repairs and tests, plus a list of the others. Give page numbers to read other pages.",
+    inputSchema: object([], { pages: { type: "array", maxItems: 12, items: { type: "integer", minimum: 1 }, description: "Only to read other pages than the first call gave." } }),
+    execute: ({ pages = [] }) => Library.pages(pages),
+  });
+  actions.register({
+    name: "draft_guide", effect: "write",
+    description: "Send a repair guide drafted from the added manual. The site compares every line with the manual and refuses what is not there, with the reason. The technician must approve each line afterwards, so nothing is in use yet.",
+    inputSchema: object(["machine", "look", "parts", "problems"], {
+      machine: text(200, "What kind of machine it is, such as Nebuliser."),
+      look: object(["case", "wheels", "handle"], { case: { type: "string", enum: CASES, description: "The shape of the housing." }, wheels: { type: "boolean" }, handle: { type: "boolean" } }),
+      parts: { type: "array", minItems: 1, maxItems: 10, items: object(["id", "name", "shape", "place"], { id: text(200, "A short id, such as air-filter."), name: text(200, "The part's name in the manual."), shape: { type: "string", enum: SHAPES, description: "The ready-made 3D shape that looks most like it." }, place: { type: "string", enum: PLACES, description: "Where it is on the machine." } }) },
+      problems: { type: "array", minItems: 1, maxItems: 6, items: object(["name", "checks"], { name: text(200, "What the technician notices, such as Little or no mist."), checks: { type: "array", minItems: 1, maxItems: 8, description: "The manual's causes, in its own order.", items: object(["question", "bad", "good", "fix", "page", "quote"], {
+        question: text(1000, "What to look at, as a yes or no question."), bad: text(200, "The answer that means this is the cause, such as It is bent."), good: text(200, "The answer that means it is fine, such as It is straight."), fix: text(1000, "What the manual says to do then."),
+        partId: text(200, "The id of the part it is about."), engineer: { type: "boolean", description: "True if the manual leaves it to a service engineer, or it is electrical or inside the housing." }, page, quote }) } }) },
+      finalCheck: object(["how", "measure", "unit", "page", "quote"], { how: text(1000, "How to test the machine after a repair."), measure: text(200, "What is measured, such as Pressure."), unit: text(60, "Its unit."), min: { type: "number", description: "The lowest good value." }, max: { type: "number", description: "The highest good value." }, page, quote }, "Only if the manual gives a test with a number."),
+    }),
+    execute: (draft) => Library.draft(draft),
   });
   actions.register({
     name: "return_to_use", effect: "irreversible",
-    description: "Put the repaired machine back in use for patients. In the turn you call it, first call website_get_machine_state and wait for its version. The site refuses while a fault remains. The browser asks the technician to confirm.",
+    description: "Put the repaired machine back in use for patients. In the turn you call it, first call website_get_machine_state and wait for its version. The site refuses while a fault remains or until the technician has entered measured readings that pass. The browser asks the technician to confirm.",
     inputSchema: { type: "object", additionalProperties: false, required: ["expectedVersion"], properties: { expectedVersion: { type: "integer", minimum: 0, description: "The version read in this turn." } } },
     execute: ({ expectedVersion }) => App.machine.returnToUse(expectedVersion),
   });

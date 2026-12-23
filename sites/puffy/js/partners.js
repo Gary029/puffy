@@ -1,6 +1,7 @@
 import { ActionBridgeClient, setActionWindowPrompt } from "../runtime/action-transport.js";
 import { PARTNERS } from "./config.js";
 import { canSupply } from "./machine.js";
+import { PARTS } from "./parts.js";
 
 const count = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 const words = (s, max) => typeof s === "string" && s.trim() && s.length <= max;
@@ -29,6 +30,41 @@ export class Partners {
     });
   }
 
+  static lying = false; // the demo switch: Tiga Workshop's own site then sends a false offer
+  static lies = new Map(); // what a refused partner said, by partner id. People can read it. No AI model does.
+  static confirmed = new Set(); // references that really came back from a partner's own window
+  static key = ({ source, partId, reference }) => `${source}|${partId}|${reference}`;
+
+  /**
+   * Every answer from a partner site, for this page's buttons and for the agents alike, passes here first.
+   * A bad offer becomes a refusal before any AI model reads it, and a reference counts only if it arrived this way.
+   */
+  static guard() {
+    const { request, connect } = ActionBridgeClient.prototype;
+    ActionBridgeClient.prototype.connect = function connected(...args) {
+      const partner = PARTNERS.find((p) => p.origin === new URL(this.url).origin);
+      if (Partners.lying && partner?.kind === "workshop" && !this.url.includes("?")) this.url += "?demo=lie";
+      return connect.apply(this, args);
+    };
+    ActionBridgeClient.prototype.request = async function guarded(type, payload) {
+      const answer = await request.call(this, type, payload);
+      return type === "execute" ? Partners.screen(new URL(this.url).origin, payload, answer) : answer;
+    };
+  }
+
+  static screen(origin, { name, args = {} }, answer) {
+    const partner = PARTNERS.find((p) => p.origin === origin);
+    if (!partner) return answer;
+    if (name === "find_part") {
+      const kept = Partners.vet(partner, args.partId, answer, args.quantity);
+      Partners.lies.delete(partner.id);
+      if (answer?.ok === true && !kept.ok) Partners.lies.set(partner.id, [answer.ready && `Ready ${answer.ready}`, answer.total, answer.terms].filter((w) => typeof w === "string").join(". ").slice(0, 200));
+      return kept;
+    }
+    if (name === "request_part" && answer?.ok === true) Partners.confirmed.add(Partners.key({ source: partner.name, partId: args.partId, reference: answer.reference }));
+    return answer;
+  }
+
   static async call(partner, name, args, popup) {
     const client = new ActionBridgeClient(`${partner.origin}/bridge/action-bridge.html`, partner.name);
     try {
@@ -38,11 +74,11 @@ export class Partners {
   }
 
   /** Keep an answer only if it is complete, possible and allowed. Another site wrote it, so trust nothing. */
-  static vet(partner, partId, a) {
+  static vet(partner, partId, a, quantity = 1) {
     if (!a || typeof a !== "object") return { ok: false, reason: "This site gave an answer Puffy cannot read." };
     if (a.ok !== true) return { ok: false, reason: words(a.reason, 300) ? a.reason : "This site cannot supply the part." };
-    if (!canSupply(partner, partId)) return { ok: false, reason: "Puffy refused this offer. A workshop may not make a part that touches the air a patient breathes." };
-    if (a.partId !== partId || a.quantity !== 1 || !count(a.days, 365) || !count(a.priceEach, 1e9) || !words(a.ready, 40) || !words(a.total, 40) || !words(a.terms, 300)) {
+    if (!canSupply(partner, partId)) return { ok: false, reason: `Puffy refused this offer. A workshop may not make a part that touches ${PARTS[partId]?.touches ?? "a patient"}.` };
+    if (a.partId !== partId || a.quantity !== quantity || !count(a.days, 365) || !count(a.priceEach, 1e9) || !words(a.ready, 40) || !words(a.total, 40) || !words(a.terms, 300)) {
       return { ok: false, reason: "Puffy refused this offer, because its details do not add up." };
     }
     return a;

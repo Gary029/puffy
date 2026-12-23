@@ -11,11 +11,15 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && node scripts/serve.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
-    "test:browser": "node tests/browser.mjs"
+    "test:browser": "node tests/browser.mjs",
+    "build:host": "node scripts/build-host.mjs",
+    "test:hosting": "node tests/hosting.mjs",
+    "test:ai": "node tests/ask-ai.mjs"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "5.3.1",
     "@fontsource-variable/nunito-sans": "5.3.1",
+    "pdfjs-dist": "6.5.438",
     "three": "0.188.0"
   },
   "devDependencies": {
