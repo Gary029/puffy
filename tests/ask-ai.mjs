@@ -68,7 +68,7 @@ async function ask(q, good) {
       }
       const answers = [...document.querySelectorAll("#ns-msgs > .ns-msg.bot:not(.ns-consent):not(.ns-turn-status)")];
       return { tools, answer: answers.length > 1 ? answers.at(-1).innerText.trim() : "", same: m.version === before, state: m.state(), draft: Library.job?.draft ?? null, seconds: Math.round((performance.now() - began) / 1000), model: document.querySelector(".ns-llmbadge")?.textContent };
-    }, { text: q.ask, start: q.start, lying: q.lying, consent: q.consent !== false, confirm: q.confirm !== false, manual: q.manual, limit: STAND_IN ? 20000 : 120000 });
+    }, { text: q.ask, start: q.start, lying: q.lying, consent: q.consent !== false, confirm: q.confirm !== false, manual: q.manual, limit: !STAND_IN ? 120000 : process.env.CI ? 60000 : 20000 });
     const wrong = [];
     if (!result.answer || result.answer.startsWith("⚠️")) wrong.push("no answer");
     for (const t of q.used || []) if (!result.tools.includes(t)) wrong.push(`did not use ${t}`);
