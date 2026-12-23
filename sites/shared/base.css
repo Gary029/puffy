@@ -1,0 +1,23 @@
+@font-face { font-family: "Baloo"; src: url("fonts/baloo.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Nunito Sans"; src: url("fonts/nunito-sans.woff2") format("woff2"); font-weight: 200 1000; font-display: swap; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scrollbar-color: var(--deep) transparent; accent-color: var(--deep); -webkit-tap-highlight-color: transparent; }
+::selection { background: var(--deep); color: #fff; }
+input { caret-color: var(--deep); }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.55 "Nunito Sans", sans-serif; }
+h1, h2, .brand { font-family: "Baloo", sans-serif; line-height: 1.08; text-wrap: balance; }
+a { color: var(--deep); font-weight: 700; text-underline-offset: .2em; text-decoration-thickness: 2px; }
+button { transition: background-color .16s ease-out, color .16s ease-out, transform .16s ease-out; }
+button:active { transform: scale(.97); }
+h1, h2, p, dd, li span { overflow-wrap: anywhere; }
+button { font: 700 1rem/1.2 "Nunito Sans", sans-serif; cursor: pointer; }
+.main { min-height: 52px; padding: 0 28px; border: 0; border-radius: 14px; background: var(--deep); color: #fff; font-size: 1.0625rem; }
+.main:hover { background: var(--ink); }
+.plain { min-height: 44px; padding: 0 18px; border: 2px solid var(--deep); border-radius: 14px; background: transparent; color: var(--deep); }
+.plain:hover { background: var(--deep); color: #fff; }
+:focus-visible { outline: 3px solid var(--alert); outline-offset: 3px; }
+h1:focus, h2:focus { outline: none; }
+.assistant, .facts, .safety { width: min(1080px, 100% - 48px); margin-inline: auto; }
+.assistant-note { color: var(--soft); }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } button { transition: none; } button:active { transform: none; } }

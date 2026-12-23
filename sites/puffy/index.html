@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puffy, the oxygen machine that helps you fix it</title>
+<meta name="description" content="Broken hospital equipment shows you what's wrong in 3D, guides the repair, and finds who has the part or can make it nearby.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<script type="module" src="js/main.js"></script>
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">Puffy</a>
+  <p>Oxygen concentrator OC-04 <span id="status" role="status"></span></p>
+  <a href="#assistant">Ask Puffy</a>
+</header>
+<main>
+  <section class="bench" aria-label="Repair">
+    <div class="view">
+      <div id="stage"></div>
+      <p id="part-label" hidden></p>
+      <button type="button" id="look" class="plain">Look inside</button>
+    </div>
+    <div class="side">
+      <div id="now"></div>
+      <dl id="readings" aria-label="Readings"></dl>
+      <details>
+        <summary>Try another fault</summary>
+        <div id="examples"></div>
+        <p>Or set the readings yourself. Puffy works out the fault again each time.</p>
+        <div id="sliders"></div>
+      </details>
+    </div>
+  </section>
+
+  <p class="safety">For repair only, never for patient care. Every reading, hospital and company here is made up for the demo. Puffy's inside follows a real machine's air path, but it is simplified, so always use your own machine's service manual.</p>
+
+  __ASSISTANT__
+
+  <section class="facts">
+    <h2>What really breaks</h2>
+    <p>Problems reported to the US FDA for oxygen concentrators.</p>
+    <ol id="reports"></ol>
+    <p id="reports-note">Loading reports…</p>
+  </section>
+</main>
+</body>
+</html>

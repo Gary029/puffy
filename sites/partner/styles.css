@@ -1,0 +1,22 @@
+@import url("base.css");
+@import url("theme.css");
+.top { padding: 20px max(24px, (100% - 1080px) / 2); background: var(--band); }
+.brand { font-size: 1.625rem; font-weight: 800; color: var(--ink); text-decoration: none; }
+.intro { padding: 56px max(24px, (100% - 1080px) / 2) 64px; background: var(--band); }
+.intro h1 { max-width: 18ch; margin: 0 0 16px; font-size: clamp(2.25rem, 5vw, 3.75rem); }
+.intro p { max-width: 50ch; margin: 0; font-size: 1.1875rem; }
+.stock { width: min(1080px, 100% - 48px); margin: 48px auto 24px; overflow-x: auto; }
+table { width: 100%; min-width: 560px; border-collapse: collapse; text-align: left; }
+caption { margin-bottom: 12px; font: 700 1.75rem "Baloo", sans-serif; text-align: left; }
+th { color: var(--soft); font-size: .9375rem; }
+th, td { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td:first-child { font-weight: 700; }
+.assistant h2 { font-size: 2rem; }
+.window { width: min(560px, 100% - 48px); margin: 32px auto; }
+.window h1 { margin: 0 0 12px; font-size: 2.125rem; }
+.window dl { display: grid; grid-template-columns: 6rem 1fr; gap: 8px 16px; margin: 20px 0; padding: 20px 0; border-block: 1px solid var(--line); }
+.window dt { color: var(--soft); } .window dd { margin: 0; font-weight: 700; }
+.window label { display: block; margin: 14px 0 4px; font-weight: 700; }
+.window input { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--soft); border-radius: 14px; font: inherit; }
+.window .error { margin: 4px 0 0; color: var(--alert); font-weight: 700; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; } .row .plain { min-height: 52px; }
