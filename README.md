@@ -19,8 +19,11 @@ and the machine stays out of use if the numbers are wrong.
 | Asks three other sites for a part, after you agree | "Who has a spare?" on the page, no key needed |
 | Refuses a false offer from another site | "Try to trick Puffy" on the page, no key needed |
 | Learns a machine from its PDF manual and refuses lines the manual does not have | "Add a manual", then "Use an example" |
-| Keeps a machine out of use until measured readings pass | [machine.js](sites/puffy/js/machine.js) and the 31 [unit tests](tests/core.test.mjs) |
-| Works in a real browser, from fault to back in use | 13 [stories in Chrome](tests/browser.mjs) |
+| Warns which machine may break next, with the days left | "What breaks next?" on the page, no key needed. [watch.js](sites/puffy/js/watch.js) uses a Mann-Kendall test and a Theil-Sen line, on made-up readings |
+| Notices a fault that keeps coming back | "Has this happened before?" on the page, no key needed. [history.js](sites/puffy/js/history.js) |
+| Checks the AI's own answers | [check.js](sites/puffy/js/check.js) compares every finished AI answer with the page: wrong numbers, "safe to use" too early, a dose for a patient |
+| Keeps a machine out of use until measured readings pass | [machine.js](sites/puffy/js/machine.js) and the 35 [unit tests](tests/core.test.mjs) |
+| Works in a real browser, from fault to back in use | 15 [stories in Chrome](tests/browser.mjs) |
 | Lets the AI agent in your browser use it (WebMCP) | [webmcp.js](sites/shared/webmcp.js), and a story that runs it in Chrome |
 
 **Not proven yet:** no live AI model has been tested, and no technician has checked the guides.
@@ -38,14 +41,17 @@ flowchart LR
     P[Puffy, talks] --> F[Fault guide]
     P --> D[Parts finder]
     P --> M[Manual reader]
-    F & D & M --> C{{Fixed rules and checks}}
+    P --> E[Early watcher]
+    P --> R[Record keeper]
+    P -- every draft with a number or a step --> S[Safety checker]
+    F & D & M & E & R & S --> C{{Fixed rules and checks}}
   end
   D -- only after a yes --> A[Airwell Devices, manufacturer]
   D -- only after a yes --> H[Melati Hospital, lends spares]
   D -- only after a yes --> W[Tiga Workshop, makes simple parts]
 ```
 
-Seven AI agents on four websites. The agents explain and ask. The fixed rules decide what is wrong, which offer may be
+Ten AI agents on four websites. The agents explain and ask. The fixed rules decide what is wrong, which offer may be
 used and whether the machine may go back in use. The page's buttons go through the same rules, so it also works without AI.
 
 ## Run it
@@ -101,8 +107,8 @@ tells Puffy to mark the repair as done.
 
 ```
 npm test                 # rules, repair flow, partner checks
-npm run test:browser     # thirteen stories in real Chrome, one with a scripted AI chat; needs npm start running
-npm run test:ai          # 20 fixed questions and one manual for a real AI model; needs your key, see tests/ask-ai.mjs
+npm run test:browser     # fifteen stories in real Chrome, one with a scripted AI chat; needs npm start running
+npm run test:ai          # 23 fixed questions and one manual for a real AI model; needs your key, see tests/ask-ai.mjs
 npm run test:hosting     # the same stories on the hosting build; needs openssl
 ```
 
@@ -115,8 +121,10 @@ Follow [docs/HOSTING.md](docs/HOSTING.md).
 
 ## How it is built
 
-Four static sites on four origins. Puffy has four agents: Puffy talks, the fault guide runs the repair, the parts
-finder asks the partner sites and the manual reader drafts a guide from a PDF. Each has only its own tools. The partners have one agent each. All run on the organisers' toolkit in `vendor/agentify` (unchanged,
+Four static sites on four origins. Puffy has seven agents: Puffy talks, the fault guide runs the repair, the parts
+finder asks the partner sites, the manual reader drafts a guide from a PDF, the early watcher follows readings over
+time, the record keeper knows past repairs and the safety checker looks for mistakes in Puffy's draft. Each has only its own tools.
+The page also checks the finished answer itself, in plain code, in case the AI skips the safety checker. The partners have one agent each. All run on the organisers' toolkit in `vendor/agentify` (unchanged,
 Apache-2.0). `sites/sites.mjs` describes the sites and `scripts/build.mjs` writes them to `dist/`. The 3D is
 Three.js with no downloaded models; a machine from a manual is put together from ready-made parts, not to scale.
-PDFs are read with pdf.js. **Known limits:** no real AI model has been tested yet, and no technician has checked the guides. Design rules are in [DESIGN.md](DESIGN.md).
+PDFs are read with pdf.js. **Known limits:** no real AI model has been tested yet, and no technician has checked the guides. The answer check works by words, in English, so it can miss a mistake. The early warnings draw a straight line through made-up readings. Design rules are in [DESIGN.md](DESIGN.md).

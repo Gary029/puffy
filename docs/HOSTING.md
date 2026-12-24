@@ -1,7 +1,7 @@
 # Put the four sites online
 
 We use Cloudflare Pages: four projects, all connected to this repository. Each project gets its own https
-address, which the four agents need. Four projects fit Cloudflare's limit of five per repository, and the free
+address, which Puffy's site and its three partner sites need. Four projects fit Cloudflare's limit of five per repository, and the free
 plan allows 500 builds a month.
 
 You need a Cloudflare account, and permission to connect it to the GitHub repository.

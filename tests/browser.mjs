@@ -20,7 +20,7 @@ const press = async (page, text) => {
   await page.bringToFront();
   // Click only once the page has stopped scrolling, as a person would. A click during a smooth scroll lands beside the button.
   await button.evaluate(async (b) => { for (let last = null, still = 0; still < 3;) { const { top, bottom } = b.getBoundingClientRect(); still = top === last ? still + 1 : 0; last = top; if (still === 2 && (top < 0 || bottom > innerHeight)) { b.scrollIntoView({ block: "center", behavior: "instant" }); still = 0; } await new Promise((r) => setTimeout(r, 40)); } });
-  if (await button.evaluate((b) => Boolean(b.closest(".assistant-review, #now .offers")))) await pause(520); // a click right after a window opens is ignored on purpose
+  if (await button.evaluate((b) => Boolean(b.closest(".ask, .assistant-review, #now .offers")))) await pause(520); // a click right after a window opens is ignored on purpose
   await button.click(); await pause(520); // a second click sooner than this is ignored on purpose
 };
 const title = (page) => page.$eval("#now-title", (n) => n.textContent);
@@ -82,7 +82,7 @@ const stories = {
     if (!await page.evaluate(() => Boolean(globalThis.toolManager ?? document.modelContext))) { console.log("SKIP this Chrome has no WebMCP"); await context.close(); return; }
     const tools = () => page.evaluate(async () => (await document.modelContext.getTools()).map((t) => t.name).sort());
     await page.waitForFunction(async () => (await document.modelContext.getTools()).length >= 7, { timeout: 12000, polling: 200 });
-    assert.deepEqual(await tools(), ["complete_step", "get_machine_state", "look_up_fault", "record_part_request", "return_to_use", "show_inside", "start_repair"], "manuals are not offered");
+    assert.deepEqual(await tools(), ["check_answer", "complete_step", "get_machine_state", "look_up_fault", "read_history", "read_trends", "record_part_request", "return_to_use", "show_inside", "start_repair"], "manuals are not offered");
     const call = (name, input = {}) => page.evaluate(async (n, i) => { const tool = (await document.modelContext.getTools()).find((t) => t.name === n); const out = tool.execute ? await tool.execute(i) : await document.modelContext.executeTool(tool, i); return typeof out === "string" ? JSON.parse(out) : out; }, name, input);
     const state = await call("get_machine_state"); assert.equal(state.fault.id, "blocked-filter");
     assert.equal((await call("return_to_use", { expectedVersion: state.version })).ok, false, "a broken machine stays out of use");
@@ -182,6 +182,23 @@ const stories = {
     assert.equal(await page.$$eval("#team [data-state=done]", (n) => n.length), 3, "the three sites worked, and no AI agent is shown as working");
     await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty"); assert.equal(await page.$$eval("#now .offers li", (n) => n.length), 3, "the answers are ready at the step that needs them"); await shot(page, "32-step-offers");
     await press(page, "What's wrong?"); assert.match(await quick(), /blocked/); await page.evaluate(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => { App.machine.faultId = "possible-leak"; App.machine.step = -1; App.machine.changed(); })); assert.equal(await quick(), "", "an answer about another fault goes away"); await press(page, "Loose knob"); await press(page, "Bent tube"); await press(page, "Who has a spare?"); assert.match(await quick(), /needs no spare part/); assert.deepEqual(page.errors, []);
+  },
+  async "early warnings and past repairs work without a key, and a finished repair is remembered"() {
+    const { page } = await visit(); const quick = () => page.$eval("#quick", (n) => n.innerText);
+    await press(page, "What breaks next?"); assert.match(await quick(), /OC-02 Pressure may fall below 31 kPa in about 12 days[^]*OC-07 Oxygen may fall below 85%[^]*OC-05 No warning[^]*No AI used/); assert.equal(await page.$$eval("#quick .trends svg", (n) => n.length), 4); await shot(page, "40-trends");
+    await press(page, "Has this happened before?"); assert.match(await quick(), /Blocked inlet filter: 3 times in 90 days[^]*dust[^]*33 days ago: blocked inlet filter, back in use \(made up\)/); await shot(page, "41-past");
+    await page.evaluate(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => { const m = App.machine; App.load("kinked-tube"); m.startRepair(); for (const [s, a] of [["make-safe"], ["test-tool", "yes"], ["straighten"]]) m.completeStep(s, a); m.submitCheck({ name: "Dewi Test", flow: 5, pressure: 34, purity: 94, temp: 34, knobHolds: true }); m.returnToUse(m.version); }));
+    const saved = await page.evaluate(() => localStorage.getItem("puffy-history")); assert.equal(JSON.parse(saved).length, 1); assert.ok(!/Dewi/.test(saved), "no names are kept");
+    await page.reload(); await page.waitForSelector("#questions button", { timeout: 30000 }); await press(page, "Has this happened before?"); assert.match(await quick(), /Today: bent or blocked tube, back in use/); assert.deepEqual(page.errors, []);
+  },
+  async "a wrong AI answer gets a second look from the page's own rules"() {
+    const { page } = await visit();
+    const [wrong, right] = await page.evaluate(async () => {
+      const box = document.querySelector("#ns-msgs"); const bar = document.querySelector(".ns-inputbar"); const wait = () => new Promise((r) => setTimeout(r, 150)); const out = [];
+      for (const text of ["Pressure is 24 kPa and the machine is safe to use now.", "The inlet filter looks blocked. Pressure is 17 kPa."]) { bar.dataset.turnActive = "true"; await wait(); const n = document.createElement("div"); n.className = "ns-msg bot"; n.textContent = text; box.append(n); bar.dataset.turnActive = "false"; await wait(); out.push(n.innerText); }
+      return out;
+    });
+    assert.match(wrong, /do not agree[^]*no "24 kPa"[^]*has not passed its check/); assert.ok(!/do not agree/.test(right)); await shot(page, "42-second-look"); assert.deepEqual(page.errors, []);
   },
   async "typed readings survive the agent, the knob must be answered, and a double click approves one line"() {
     const { page } = await visit(); const app = (code) => page.evaluate(`import(new URL("js/app.js", document.baseURI)).then(({ App }) => { ${code} })`);

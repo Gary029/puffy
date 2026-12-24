@@ -64,12 +64,12 @@
 #agent-app #assistant-status { margin: 12px 0 0; font-size: 1.125rem; } #assistant-status:empty { display: none; }
 #team-title { margin: 8px 0; font-size: 1rem; }
 #team { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 4px 20px; margin: 0; padding: 0; list-style: none; }
-#team li { display: flex; align-items: center; gap: 8px; font-size: 1rem; color: var(--soft); }
-#team li::before { content: ""; width: 10px; height: 10px; border: 2px solid var(--deep); border-radius: 50%; }
-#team b { color: var(--ink); } #team li[data-state] span { text-decoration: underline 2px; text-underline-offset: .25em; } #team li[data-state]::before { background: var(--deep); }
-#team li[data-state="working"]::before { animation: working .7s ease-in-out infinite alternate; }
-@keyframes working { to { transform: scale(1.5); } }
-@media (prefers-reduced-motion: reduce) { #team li::before { animation: none !important; } }
+#team li { display: flex; align-items: center; gap: 12px; font-size: 1rem; color: var(--soft); }
+#team img { flex: none; width: 56px; height: 56px; border: 3px solid transparent; border-radius: 50%; background: #eef8f4; }
+#team b { display: block; color: var(--ink); } #team li[data-state] img { border-color: var(--deep); } #team li[data-state] b { text-decoration: underline 2px; text-underline-offset: .25em; }
+#team li[data-state="working"] img { animation: working .45s ease-in-out infinite alternate; }
+@keyframes working { to { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { #team img { animation: none !important; } }
 .model > summary { display: flex; align-items: center; width: fit-content; min-height: 44px; cursor: pointer; color: var(--deep); font-weight: 700; text-decoration: underline 2px; text-underline-offset: .25em; }
 .model > p { margin: 0 0 12px; color: var(--soft); }
 .model [data-ns-slot] { padding: 12px; border-radius: 14px; background: #fff; } .model [data-ns-slot="header"] { margin-top: 12px; }
@@ -136,3 +136,9 @@ body > .ask h2, body > dialog.ask h2 { margin: 0 0 12px; font: 800 2rem/1.12 "Nu
   body { background: #fff; } .view, #readings, .more, .facts, .talk, .top a:last-child, #now button { display: none !important; }
   .bench, .side { display: block; min-height: 0; }
 }
+
+/* Early warnings, past repairs and the second look at an AI answer */
+#quick .trends, #quick .past { margin: 0 0 8px; padding: 0; list-style: none; }
+#quick .trends li { display: flex; align-items: center; gap: 16px; padding: 8px 0; } #quick .trends p { margin: 0; } #quick .past li { padding: 4px 0; }
+#quick .trends svg { flex: none; } #quick .trends polyline { fill: none; stroke: var(--deep); stroke-width: 3; stroke-linejoin: round; } #quick .trends .warn { stroke: #a62512; } #quick .trends .limit { stroke: var(--soft); stroke-width: 2; stroke-dasharray: 5 5; }
+.doubt { margin-top: 12px; padding: 12px 16px; border: 2px solid #a62512; border-radius: 12px; background: #fff; color: var(--ink); } .doubt p { margin: 4px 0 0; }

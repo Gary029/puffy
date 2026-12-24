@@ -5,6 +5,9 @@ import { PARTNERS } from "./js/config.js";
 import { factsOf, lookUpFault } from "./js/fault-facts.js";
 import { Library } from "./js/library.js";
 import { CASES, PLACES, SHAPES } from "./js/guide.js";
+import { checkAnswer } from "./js/check.js";
+import { History } from "./js/history.js";
+import { warningOf, watch } from "./js/watch.js";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 const text = (maxLength, description) => ({ type: "string", maxLength, description });
@@ -23,6 +26,22 @@ export function registerActions(actions) {
     inputSchema: object(["faultId"], { faultId: text(60, "The fault's id, such as kinked-tube.") }),
     execute: ({ faultId }) => { const { faults } = App.machine.kit; return Object.hasOwn(faults, faultId) ? factsOf(faults[faultId]) : { ok: false, reason: "This machine has no such fault.", faultIds: Object.keys(faults) }; },
   }));
+  actions.register({
+    name: "read_trends", effect: "read", inputSchema: none,
+    description: "Read which of the hospital's oxygen machines may break soon. The site's own statistics follow 30 days of readings per machine and give the days left until a limit. Call it for questions about other machines, early warnings or what to check this week.",
+    execute: () => ({ note: "Made-up demo readings. The days are an estimate from a straight line, not a promise.", machines: watch().map(({ values, ...row }) => ({ ...row, warning: warningOf(row) })) }),
+  });
+  actions.register({
+    name: "read_history", effect: "read", inputSchema: none,
+    description: "Read the past repairs of the machine on the page, and the fault that keeps coming back if there is one, with the site's advice.",
+    execute: () => History.summary(App.machine),
+  });
+  actions.register({
+    name: "check_answer", effect: "read",
+    description: "Compare a drafted answer with the page's facts. The site's code finds numbers the page does not have, a promise that the machine may be used while it may not, an oxygen dose for a patient, and hands-on repair of a fault that is for an engineer.",
+    inputSchema: object(["answer"], { answer: text(4000, "The whole drafted answer, word for word.") }),
+    execute: ({ answer }) => App.checkAnswer(answer),
+  });
   actions.register({
     name: "show_inside", effect: "write",
     description: "Open the 3D machine to show the faulty part when you explain the current fault or the technician wants to see it, or close it when they ask. Changes only the picture.",

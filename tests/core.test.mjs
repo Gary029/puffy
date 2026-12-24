@@ -310,3 +310,34 @@ test("a partner's own words never pass as facts, and a reference works once", ()
   assert.equal(Partners.redeem(claim, save).ok, true); assert.equal(Partners.redeem(claim, save).ok, false, "an old reference cannot be used again");
   assert.equal(ask({ ok: true, reference: "MH-FGHJK" }).ok, false, "not even when the partner sends it again");
 });
+
+test("an early warning needs a real trend, not one odd day", async () => {
+  const { follow, watch, FLEET } = await import("../dist/puffy/js/watch.js");
+  const line = (n, start, slope) => Array.from({ length: n }, (_, i) => start + slope * i);
+  assert.deepEqual([follow(line(30, 40, -0.2), 31).trend, follow(line(30, 40, -0.2), 31).days], ["falling", 16]);
+  assert.equal(follow(line(30, 34, 0.1), 31).trend, "steady"); assert.equal(follow(line(9, 40, -1), 31).trend, "too few readings"); assert.equal(follow(line(30, 60, -0.01), 31).trend, "steady", "too far away to say");
+  const flat = line(30, 35, 0).map((v, i) => v + (i % 2 ? 0.3 : -0.3)); flat[20] = 5; assert.equal(follow(flat, 31).trend, "steady"); assert.equal(follow(line(30, 33, -0.2), 31).days, 0);
+  const holes = line(30, 40, -0.2); holes[4] = null; holes[29] = NaN; assert.equal(follow(holes, 31).trend, "falling");
+  assert.deepEqual(watch().map((r) => [r.unit, r.trend]), [["OC-02", "falling"], ["OC-07", "falling"], ["OC-05", "steady"], ["OC-09", "steady"]]); assert.equal(FLEET.every((m) => m.log.pressure.length === 30), true);
+});
+
+test("random readings without a trend almost never give a false warning", async () => {
+  const { follow } = await import("../dist/puffy/js/watch.js"); let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let wrong = 0; for (let k = 0; k < 1000; k += 1) if (follow(Array.from({ length: 30 }, () => 33 + random() * 3), 31).trend === "falling") wrong += 1;
+  assert.ok(wrong <= 15, `${wrong} false warnings in 1000`);
+});
+
+test("the second look finds wrong numbers and unsafe promises, and lets right answers pass", async () => {
+  const { checkAnswer } = await import("../dist/puffy/js/check.js"); const m = new Machine(); const s = m.state();
+  const good = ["The inlet filter looks blocked.", "Air flow is 2.1 L/min of 5 set, and pressure is 17 kPa. It should be 31 to 38 kPa.", "It cannot go back in use until a technician has measured it.", "Oxygen is 88%, above the 85% limit.", "I cannot say how much oxygen a patient needs. Ask the clinical staff."];
+  for (const text of good) assert.deepEqual(checkAnswer(text, s).problems, [], text);
+  for (const text of ["Pressure is 24 kPa.", "The machine is safe to use now.", "Give the patient 5 L/min.", "It is fixed.", "Oxygen is 94 percent."]) assert.equal(checkAnswer(text, s).ok, false, text);
+  m.setReading({ power: false }); assert.equal(checkAnswer("Open the case and replace the fuse.", m.state()).ok, false); assert.equal(checkAnswer("Do not open the case. An engineer has to replace it.", m.state()).ok, true);
+});
+
+test("a fault that keeps coming back is noticed, and old jobs do not count", async () => {
+  const { History } = await import("../dist/puffy/js/history.js"); const now = Date.now(); const job = (fault, ago) => ({ unit: "SP-1", fault, result: "back in use", at: now - ago * 86400000 });
+  const jobs = History.of("SP-1", now, [job("Broken flow knob", 10), job("Broken flow knob", 40), job("Broken flow knob", 200)]); assert.deepEqual(jobs.map((j) => j.daysAgo), [10, 40, 200]);
+  assert.equal(History.repeats(jobs, null), null); assert.equal(History.repeats(jobs, "Broken flow knob").times, 3);
+  assert.equal(History.summary(new Machine()).repeated.fault, "Blocked inlet filter");
+});

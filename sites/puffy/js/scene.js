@@ -169,7 +169,7 @@ export class MachineScene extends Studio {
     if (this.guideShown) this.body.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     this.guideShown = guide; this.focus = null; this.open = this.openTarget = 0; this.turn = -0.5; this.due = 3;
     if (!guide) Object.assign(this, this.oxygen);
-    else { this.body = new THREE.Group(); this.parts = {}; this.top = buildSimple(this, guide).top; }
+    else { this.body = new THREE.Group(); this.parts = {}; this.top = buildSimple(this, guide).top; this.born = this.still || this.light ? undefined : this.time + 0.35; }
     this.scene.add(this.body);
   }
 
@@ -228,6 +228,7 @@ export class MachineScene extends Studio {
     const ease = this.still ? 1 : 1 - Math.exp(-dt * 6);
     // Outside parts move first and inside parts follow; closing runs the same way back.
     const step = dt / 1.5; this.open += Math.max(-step, Math.min(step, this.openTarget - this.open));
+    this.assemble(t);
     for (const [key, group] of Object.entries(this.parts)) {
       const { away, when, inside, off } = group.userData;
       group.position.copy(away).multiplyScalar(smooth(when, 1, this.open));
@@ -243,6 +244,18 @@ export class MachineScene extends Studio {
     this.ball.position.y += (ballHeight(this.power ? this.flow : 0) - this.ball.position.y) * (this.still ? 1 : ease * 0.6);
     this.flowAir(t); this.view(ease); this.drawGuide(); this.puffy.update(t, dt); this.render(); this.label();
   }
+
+  /** A machine that was just drafted from a manual builds itself, one part after the other: the frame first, then the parts, then the cover. */
+  assemble(t) {
+    if (this.born === undefined) return;
+    const order = Object.entries(this.parts).sort(([a, g], [b, h]) => MachineScene.turnOf(a, g) - MachineScene.turnOf(b, h)); let busy = false;
+    order.forEach(([, group], i) => {
+      const u = Math.min(1, Math.max(0, (t - this.born - i * 0.16) / 0.45)); if (u < 1) busy = true;
+      group.scale.setScalar(Math.max(0.001, this.light ? 1 : 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2)); // grows a little too big, then settles
+    });
+    if (!busy || this.light) { for (const g of Object.values(this.parts)) g.scale.setScalar(1); this.born = undefined; }
+  }
+  static turnOf(key, { userData }) { return key === "chassis" ? 0 : key === "back" ? 1 : userData.inside ? 2 : key === "front" ? 3 : 4; }
 
   /** Draw the machine, then Puffy in its corner on top. */
   render() {

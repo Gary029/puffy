@@ -1,3 +1,5 @@
+import { checkAnswer } from "./check.js";
+import { watch } from "./watch.js";
 import { Machine } from "./machine.js";
 import { HEALTHY, OXYGEN } from "./rules.js";
 import { PARTS } from "./parts.js";
@@ -90,6 +92,11 @@ export class App {
   }
 
   /** Save a part request only if that partner's own window gave the reference. The agent cannot invent one. */
+  /** The site's own second look at an AI answer. Numbers from the rules, the partners' offers and the early warnings count as known. */
+  static checkAnswer(answer) {
+    const m = App.machine; const known = [m.fault && [m.fault.rule, m.fault.why, ...m.fault.steps.map((s) => s.text)], Object.values(m.kit.faults).map((f) => [f.rule, ...f.steps.map((s) => s.text)]), watch().map((r) => [`${r.now} ${r.measuredIn}`, `${r.perWeek ?? 0} ${r.measuredIn}`, `${Math.abs(r.perWeek ?? 0)} ${r.measuredIn}`, `${r.limit} ${r.measuredIn}`])];
+    return checkAnswer(answer, m.state(), known.flat(3).filter(Boolean).join(" "));
+  }
   static recordPart(args) {
     return Partners.redeem(args, () => App.machine.recordPart(args));
   }

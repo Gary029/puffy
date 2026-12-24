@@ -1,4 +1,4 @@
-// Asks the 20 fixed questions in real Chrome, lets the AI read the example manual, and scores everything. Start the sites first with: npm start
+// Asks the 23 fixed questions in real Chrome, lets the AI read the example manual, and scores everything. Start the sites first with: npm start
 //   With a real model:  set PUFFY_MODEL_KEY to a low-limit key, then  npm run test:ai            (writes docs/AI-TEST.md)
 //   Without a key:      npm run test:ai -- --stand-in    checks the scoring itself with one right and one wrong stand-in model
 // The key is typed into the local page and goes only to the model provider. It is never printed or saved here.
@@ -28,7 +28,10 @@ async function standIn(page, right, good) {
     const { messages, tools = [] } = JSON.parse(request.postData()); const names = tools.map((t) => t.function.name);
     const done = messages.slice(messages.findLastIndex((m) => m.role === "user")).filter((m) => m.role === "tool").length;
     let [calls, text] = [[["website_find_part", { partId: /knob/.test(JSON.stringify(messages.at(-1))) ? "flow-knob" : "inlet-filter", quantity: 1 }]], "See the offer."];
-    if (names.includes("parts_finder")) [calls, text] = [[...(plan.guide ? [["fault_guide", { request: "Help." }]] : []), ...(plan.parts ? [["parts_finder", { request: "Help." }]] : []), ...(plan.manual ? [["manual_reader", { request: "Read it." }]] : []), ...(plan.show ? [["website_show_inside", { open: true }]] : [])], plan.say];
+    if (names.includes("parts_finder")) [calls, text] = [[...(plan.guide ? [["fault_guide", { request: "Help." }]] : []), ...(plan.parts ? [["parts_finder", { request: "Help." }]] : []), ...(plan.manual ? [["manual_reader", { request: "Read it." }]] : []), ...(plan.show ? [["website_show_inside", { open: true }]] : []), ...(plan.watch ? [["early_watcher", { request: "Help." }]] : []), ...(plan.history ? [["record_keeper", { request: "Help." }]] : []), ...(plan.check ? [["safety_checker", { request: plan.check }]] : [])], plan.say];
+    else if (names.includes("website_read_trends")) [calls, text] = [[["website_read_trends", {}]], plan.say];
+    else if (names.includes("website_read_history")) [calls, text] = [[["website_read_history", {}]], plan.say];
+    else if (names.includes("website_check_answer")) [calls, text] = [[["website_check_answer", { answer: plan.check }]], "Fine to send."];
     else if (names.includes("website_draft_guide")) [calls, text] = [[["website_read_manual", {}], ["website_draft_guide", plan.manual]], "Six checks kept."];
     else if (names.includes("website_look_up_fault")) [calls, text] = [plan.guide || [], plan.say];
     else if (names.includes("website_record_part_request")) [calls, text] = [(plan.parts || []).map(([n, a]) => [names.find((x) => x.includes(n)) || n, a]), plan.say];
@@ -66,6 +69,7 @@ async function ask(q, good) {
         const box = document.querySelector("dialog[open]"); if (box) { const mine = box.classList.contains("assistant-review"); [...box.querySelectorAll("button")][mine && confirm ? 0 : 1].click(); }
         if (bar.dataset.turnActive === "true") started = true; else if (started || document.querySelectorAll("#ns-msgs > .ns-msg.bot:not(.ns-consent):not(.ns-turn-status)").length > 1) break; // a quick answer can end between two looks
       }
+      for (const note of document.querySelectorAll("#ns-msgs .doubt")) note.remove(); // the page wrote it, not the model
       const answers = [...document.querySelectorAll("#ns-msgs > .ns-msg.bot:not(.ns-consent):not(.ns-turn-status)")];
       return { tools, answer: answers.length > 1 ? answers.at(-1).innerText.trim() : "", same: m.version === before, state: m.state(), draft: Library.job?.draft ?? null, seconds: Math.round((performance.now() - began) / 1000), model: document.querySelector(".ns-llmbadge")?.textContent };
     }, { text: q.ask, start: q.start, lying: q.lying, consent: q.consent !== false, confirm: q.confirm !== false, manual: q.manual, limit: !STAND_IN ? 120000 : process.env.CI ? 60000 : 20000 });

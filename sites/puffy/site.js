@@ -4,9 +4,11 @@ import { $, chatIsReady, Clicks, el } from "./js/dom.js";
 import { Partners } from "./js/partners.js";
 import { PARTNERS } from "./js/config.js";
 import { Library } from "./js/library.js";
+import { History } from "./js/history.js";
+import { warningOf, watch } from "./js/watch.js";
 import { offerToBrowserAgents } from "./js/webmcp.js";
 
-AssistantMount.GREETING = "Hi, I'm Puffy. I can explain this fault, show you the part, guide the repair, ask other sites who has a spare, and read the manual of a new machine.";
+AssistantMount.GREETING = "Hi, I'm Puffy. I can explain this fault, show you the part, guide the repair, ask other sites who has a spare, warn you which machine may break next, and read the manual of a new machine.";
 AssistantMount.DIALOGS = {
   // Another site's reply could talk the model into ticking off a safety step. Only a person can.
   complete_step: { title: "Is this step done?", sentence: "Only confirm it if you have done it on the machine.", confirm: "Yes, it is done", decline: "Not yet" },
@@ -31,7 +33,7 @@ AssistantMount.reviewDetails = (action, args) => {
 };
 
 const TITLES = {
-  get_machine_state: "Read the machine", look_up_fault: "Look up a fault", show_inside: "Show the inside", start_repair: "Start the repair",
+  get_machine_state: "Read the machine", look_up_fault: "Look up a fault", read_trends: "Look for early warnings", read_history: "Read past repairs", check_answer: "Check an answer", show_inside: "Show the inside", start_repair: "Start the repair",
   complete_step: "Mark a step done", record_part_request: "Save a part request", return_to_use: "Put back in use",
 };
 
@@ -51,7 +53,9 @@ class Quick {
   static async answer(question, useAI) {
     Quick.clear(); const m = App.machine; const { fault } = m; const round = Quick.round;
     const end = [el("p", { className: "rule", textContent: "No AI used. This comes from Puffy's fixed rules." }), el("button", { type: "button", className: "link", textContent: "Ask the AI instead", onclick: useAI })];
+    if (question === "What breaks next?") { Quick.say(Quick.trends(), ...end); return; }
     if (Library.job) { Quick.say("A new guide is open. Use it or throw it away first.", end[1]); return; }
+    if (question === "Has this happened before?") { Quick.say(...Quick.past(), ...end); return; }
     if (!fault) { Quick.say(m.asking ? "First choose what the machine does. Then Puffy knows what to check." : "Puffy sees no fault now.", ...end); return; }
     if (question === "What's wrong?") { Quick.say(`${fault.headline} ${fault.why}`, fault.rule, ...end); return; }
     if (question === "Show me the part") {
@@ -61,6 +65,23 @@ class Quick {
     if (!fault.partId) { Quick.say("This repair needs no spare part.", ...end); return; }
     const show = () => { if (round === Quick.round && App.offers) Quick.say(...App.talkWith(fault.partId, App.offers, App.waiting), ...(App.waiting.length ? [] : [m.currentStep?.kind === "part" ? "You can request one above." : "Start the repair, and you can request one at the step that needs it.", end[1]])); };
     if (await App.askConsent(fault.partId, show) === "declined") Quick.say("No site was contacted.", end[1]);
+  }
+
+  /** Each machine's last 30 days, as a small line with its limit. */
+  static trends() {
+    const line = ({ values, limit, unit, reading, days }) => {
+      const seen = values.filter(Number.isFinite); const low = Math.min(limit, ...seen) - 0.5; const high = Math.max(...seen) + 0.5; const y = (v) => 38 - ((v - low) / (high - low)) * 34;
+      const NS = "http://www.w3.org/2000/svg"; const svg = document.createElementNS(NS, "svg"); const add = (tag, a) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); svg.append(n); };
+      for (const [k, v] of Object.entries({ viewBox: "0 0 120 42", width: 120, height: 42, role: "img", "aria-label": `${unit}, ${reading.toLowerCase()} over 30 days` })) svg.setAttribute(k, v);
+      add("line", { x1: 0, x2: 120, y1: y(limit), y2: y(limit), class: "limit" });
+      add("polyline", { points: values.map((v, i) => Number.isFinite(v) ? `${(i / (values.length - 1)) * 120},${y(v).toFixed(1)}` : "").join(" ").trim(), class: days === undefined ? "calm" : "warn" }); return svg;
+    };
+    return el("ul", { className: "trends", "aria-label": "Early warnings" }, ...watch().map((r) => el("li", {}, line(r), el("p", {}, el("b", { textContent: r.unit }), ` ${warningOf(r)}${r.days === undefined ? "" : ` ${r.first}`}`))), el("li", { className: "rule", textContent: "The dashed line is the limit. Made-up readings of the last 30 days. The days are an estimate." }));
+  }
+  static past() {
+    const { unit, pastJobs, repeated } = History.summary(App.machine); if (!pastJobs.length) return [`No past repairs of ${unit} are saved in this browser.`];
+    const when = (n) => n === 0 ? "Today" : n === 1 ? "Yesterday" : `${n} days ago`;
+    return [...(repeated ? [`${repeated.fault}: ${repeated.times} times in ${repeated.withinDays} days, counting now if it is open. ${repeated.advice}`] : []), el("ul", { className: "past", "aria-label": "Past repairs" }, ...pastJobs.slice(0, 6).map((j) => el("li", { textContent: `${when(j.daysAgo)}: ${j.fault.toLowerCase()}, ${j.result}${j.demo ? " (made up)" : ""}` })))];
   }
 
   /** The workshop's own site sends a false offer. Puffy's code has to refuse it before any person or AI relies on it. */
@@ -78,13 +99,13 @@ class Quick {
 /** Puffy's chat on the first screen: ready questions, and one clear step for the AI key. */
 class Talk {
   static WAITING = "puffy-question";
-  static QUESTIONS = ["What's wrong?", "Show me the part", "Who has a spare?"];
+  static QUESTIONS = ["What's wrong?", "Show me the part", "Who has a spare?", "What breaks next?", "Has this happened before?"];
 
   /** Show which of Puffy's agents and which partner sites are at work, live from the toolkit's own trace. */
   static team() {
     const about = { maker: "makes the parts", hospital: "lends spares", workshop: "makes simple parts" };
-    const items = new Map([["puffy", "Puffy", "talks with you"], ["fault_guide", "Fault guide", "explains the fault"], ["parts_finder", "Parts finder", "asks other sites"], ["manual_reader", "Manual reader", "drafts new guides"], ...PARTNERS.map((p) => [new URL(p.origin).host, p.name, about[p.kind] ?? about[p.id]])].map(([key, name, role]) => {
-      const item = el("li", {}, el("span", {}, el("b", { textContent: name }), ` ${role}`)); $("#team").append(item); return [key, item];
+    const items = new Map([["puffy", "Puffy", "talks with you"], ["fault_guide", "Fault guide", "explains the fault"], ["parts_finder", "Parts finder", "asks other sites"], ["manual_reader", "Manual reader", "drafts new guides"], ["early_watcher", "Early watcher", "warns before it breaks"], ["record_keeper", "Record keeper", "remembers past repairs"], ["safety_checker", "Safety checker", "checks the answers"], ...PARTNERS.map((p) => [new URL(p.origin).host, p.name, about[p.kind] ?? about[p.id], p.kind in about ? p.kind : p.id])].map(([key, name, role, look = key]) => {
+      const item = el("li", {}, el("img", { src: new URL(`team/${look}.webp`, document.baseURI).href, alt: "", width: 56, height: 56, loading: "lazy" }), el("span", {}, el("b", { textContent: name }), ` ${role}`)); $("#team").append(item); return [key, item];
     }));
     Partners.working = (partner, state) => { items.get(new URL(partner.origin).host).dataset.state = state; };
     window.__nsweb.trace.addEventListener("event", ({ detail: e }) => {
@@ -92,6 +113,13 @@ class Talk {
       const item = items.get(e.kind === "agent" ? e.agent : e.kind === "remote_call" ? e.peerOrigin : ""); if (!item) return;
       if (e.phase === "start") item.dataset.state = "working"; else if (e.phase === "end") item.dataset.state = "done";
     });
+  }
+
+  /** Whatever the agents did, the page's own code reads the last AI answer once more and shows what does not match. */
+  static recheck(messages) {
+    const answer = [...messages.querySelectorAll(":scope > .ns-msg.bot:not(.ns-consent):not(.ns-turn-status)")].at(-1); if (!answer || answer.dataset.checked || messages.children.length < 2) return;
+    answer.dataset.checked = "yes"; const { problems } = App.checkAnswer(answer.innerText); if (!problems.length) return;
+    answer.append(el("div", { className: "doubt", role: "alert" }, el("b", { textContent: "Puffy's rules do not agree with this answer." }), ...problems.map((p) => el("p", { textContent: p.why }))));
   }
 
   static start(engine) {
@@ -119,7 +147,7 @@ class Talk {
       app.classList.toggle("talking", messages.children.length > 1);
       for (const button of document.querySelectorAll("#questions button")) button.disabled = busy;
       if (busy) { status.textContent = ""; Quick.clear(); }
-      if (busy !== App.talking) { App.talking = busy; App.renderScene(); if (!busy) Library.turnEnded(); if (busy) document.querySelector(".bubble").scrollIntoView({ block: "nearest" }); }
+      if (busy !== App.talking) { App.talking = busy; App.renderScene(); if (!busy) { Library.turnEnded(); Talk.recheck(messages); } if (busy) document.querySelector(".bubble").scrollIntoView({ block: "nearest" }); }
     };
     new MutationObserver(follow).observe(bar, { attributes: true, attributeFilter: ["data-turn-active"] });
     new MutationObserver(follow).observe(messages, { childList: true });
@@ -130,6 +158,7 @@ class Talk {
 }
 
 if (typeof window !== "undefined") {
+  History.follow(App.machine);
   let engine = null; try { engine = await AssistantMount.start(); Talk.start(engine); } finally { chatIsReady(); }
   // A manual stays between the technician and the AI they chose, so its two actions are not offered.
   await offerToBrowserAgents(engine, { confirm: AssistantMount.review, skip: ["read_manual", "draft_guide"], titles: TITLES, used: (title) => { document.querySelector("#browser-agent").textContent = `Your browser's agent used: ${title}.`; } });

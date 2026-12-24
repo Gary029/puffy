@@ -83,12 +83,13 @@ has light.
 
 ## Components
 
-- **Puffy:** a round body, two eyes, a mouth and a tube on top. Do not add cheeks, brows, arms or props.
+- **Puffy:** a round body, two eyes, a mouth and a tube on top. Do not add cheeks, brows, arms or props. Only the other agents wear costumes, one for each job.
 - **The machine:** its flow meter shows the real flow, and one lamp is lit: red for a fault, green when it works. The
   knob slips when it is broken, and the tube has a sharp bend when that is the fault. No brand names or logos.
-- **The chat:** a white speech bubble that points at Puffy, with three ready questions and "Try to trick Puffy". Without an AI key they are answered below the buttons, with the words "No AI used". It is small until someone
+- **The chat:** a white speech bubble that points at Puffy, with five ready questions and "Try to trick Puffy". Without an AI key they are answered below the buttons, with the words "No AI used". It is small until someone
   talks, then it grows. When Puffy explains the fault, the machine opens. Without an AI key, one line says so. Below it, a plain row
-  of names shows which agent or partner site is working: an empty dot, a pulsing dot, then a full dot.
+  of names shows which agent or partner site is working. Each agent has a small portrait in its own costume. It hops
+  while the agent works, then keeps a teal ring and an underlined name.
 - **A refused offer:** what the site said is struck through, Puffy's reason is bold, and there is no button.
 - **The puff:** the body springs, then three soft rings leave the tube. It plays when a repair is finished or
   when someone taps Puffy. Nothing else on the site celebrates.

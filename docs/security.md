@@ -23,6 +23,8 @@ readings pass.
 | A saved guide is damaged or changed | Each guide is checked again when it is loaded. A test without a limit is not accepted | `guide.js` |
 | An AI key leaks | The key stays in the visitor's browser and goes only to the provider they chose. We have no server | the toolkit |
 | Private details reach other sites | Only the part and the amount are sent, after a yes. What a person types in a partner's window stays there | `partners.js`, `request-window.js` |
+| The AI gives a wrong number or says the machine is safe too early | The page compares the finished answer with its own facts and shows what does not match. It works by words, in English, so it can miss a mistake | `check.js` |
+| Past repairs reveal who worked | The history stays in this browser and holds no names | `history.js` |
 | The browser's own agent misuses Puffy | It gets the same checks and the same windows. Manuals are not offered to it | `webmcp.js` |
 | The GitHub tests are misused | They can only read the code, and every action is pinned to one version | `tests.yml` |
 
