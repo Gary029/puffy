@@ -25,6 +25,7 @@ jobs:
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci --ignore-scripts
       - run: npm run build
+      - run: npm run build:tool
       - run: npm test
 
   browser:
@@ -42,6 +43,8 @@ jobs:
           npm start > sites.log 2>&1 &
           for port in 8080 8081 8082 8083; do curl --retry 30 --retry-delay 1 --retry-all-errors -sfo /dev/null "http://127.0.0.1:$port/"; done
       - run: npm run test:browser
+      - name: Machine Maker's example in Chrome
+        run: npm run build:tool && npm run test:tool
       - name: Check that the AI scoring accepts right answers and rejects wrong ones (no real AI)
         run: npm run test:ai -- --stand-in
 

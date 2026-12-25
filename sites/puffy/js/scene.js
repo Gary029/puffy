@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { Puffy } from "./puffy.js";
-import { COLOR, smooth, Studio } from "./studio.js";
+import { COLOR, drawsSlowly, smooth, Studio } from "./studio.js";
 import { buildSimple } from "./simple.js";
 
 // The cabinet: width, height, middle, front and back. PANEL is the face of the control panel.
@@ -13,22 +13,6 @@ const ballHeight = (flow) => 1.84 + Math.min(5.5, Math.max(0, flow)) * 0.092;
 const HOSE = [[0.26, 1.95, 0.2], [0.28, 1.91, 0.36], [0.36, 1.5, 0.46], [0.4, 1.0, 0.46], [0.36, 0.5, 0.46], [0.22, 0.12, 0.52], [-0.1, 0.04, 0.62], [-0.5, 0.04, 0.64], [-0.78, 0.04, 0.42]];
 const BENT = [[0.26, 1.95, 0.2], [0.28, 1.91, 0.36], [0.33, 1.5, 0.46], [0.36, 1.2, 0.5], [0.62, 1.08, 0.56], [0.34, 0.98, 0.5], [0.22, 0.4, 0.5], [-0.1, 0.04, 0.62], [-0.5, 0.04, 0.64], [-0.78, 0.04, 0.42]];
 const onPanel = (points) => points.map(([x, y, z]) => [x, y, z + PANEL]);
-
-function rounded(w, h, r) {
-  const s = new THREE.Shape(); const x = w / 2 - r; const y = h / 2 - r;
-  s.absarc(x, y, r, 0, Math.PI / 2); s.absarc(-x, y, r, Math.PI / 2, Math.PI); s.absarc(-x, -y, r, Math.PI, Math.PI * 1.5); s.absarc(x, -y, r, Math.PI * 1.5, Math.PI * 2); s.closePath();
-  return s;
-}
-
-/** Does this browser draw 3D without a graphics chip? Then one full picture can block the page for seconds. */
-function drawsSlowly() {
-  try {
-    const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return false;
-    const info = gl.getExtension("WEBGL_debug_renderer_info"); const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
-  } catch { return false; }
-}
 
 /** The machine in 3D: the detailed oxygen concentrator, or a simple one made from a guide. It opens to show the fault. Puffy stands beside it on the same canvas. */
 export class MachineScene extends Studio {
@@ -58,34 +42,13 @@ export class MachineScene extends Studio {
     new IntersectionObserver(([seen]) => r.setAnimationLoop(seen.isIntersecting ? (now) => this.frame(now / 1000) : null)).observe(host);
   }
 
-  /** Add a part. `away` is where it goes when the machine comes apart, `when` is its place in the order. */
-  part(key, away, when, ...meshes) {
-    const group = new THREE.Group(); group.add(...meshes);
-    group.userData = { away: new THREE.Vector3(...away), when };
-    group.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = !o.userData.flat; o.userData.color = o.material.color.clone(); } });
-    this.body.add(group); this.parts[key] = group; return group;
-  }
-
-  plastic(color = COLOR.case) { return this.mat(color, { roughness: 0.55, clearcoat: 0.15 }); }
-  /** A flat plate with rounded corners and a small bevel. */
-  plate(w, h, r, depth, material, x, y, z, bevel = 0.012) {
-    const g = new THREE.ExtrudeGeometry(rounded(w - 2 * bevel, h - 2 * bevel, r - bevel), { depth: depth - 2 * bevel, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 5, curveSegments: 14 });
-    return this.mesh(g, material, x, y, z + bevel);
-  }
-  /** Something round that points out of the control panel. */
-  dial(r, h, material, x, y, z, bevel) { const m = this.cylinder(r, h, material, x, y, z, bevel); m.rotation.x = Math.PI / 2; return m; }
   text(words, x, y, z, w, h, size, color, weight = 800) {
     const c = document.createElement("canvas"); c.width = w * 900; c.height = h * 900; const g = c.getContext("2d");
     Object.assign(g, { fillStyle: color, font: `${weight} ${size * 900}px "Nunito Sans", sans-serif`, textBaseline: "middle" }); g.fillText(words, 0, c.height / 2);
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
     const m = this.mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true }), x + w / 2, y, z); m.userData.flat = true; return m;
   }
-  /** Half of the cabinet: a hollow ring closed by a soft-edged face. */
-  shell(from, depth, faceAt, { w, h, y } = CASE) {
-    const ring = rounded(w, h, 0.2); ring.holes.push(rounded(w - 0.14, h - 0.14, 0.14)); const b = 0.07;
-    return [this.mesh(new THREE.ExtrudeGeometry(ring, { depth, bevelEnabled: false, curveSegments: 16 }), this.plastic(), 0, y, from),
-      this.mesh(new THREE.ExtrudeGeometry(rounded(w - 2 * b, h - 2 * b, 0.2 - b), { depth: 0.02, bevelSize: b, bevelThickness: b, bevelSegments: 8, curveSegments: 16 }), this.plastic(), 0, y, faceAt)];
-  }
+  shell(from, depth, faceAt, box = CASE) { return super.shell(from, depth, faceAt, box); }
 
   build() {
     this.body = new THREE.Group(); this.scene.add(this.body);

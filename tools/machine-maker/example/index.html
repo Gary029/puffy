@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine Maker example</title>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module" src="example.js"></script>
+<style>
+:root { font: 1.0625rem/1.5 system-ui, sans-serif; color: #14211f; background: #f3f6f4; }
+body { margin: 0; } main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 32px; max-width: 1240px; margin: auto; padding: 32px 24px; }
+h1, h2, h3 { line-height: 1.2; margin: 0 0 8px; } h1 { font-size: 2rem; } h2 { font-size: 1.25rem; margin-top: 32px; } h3 { font-size: 1rem; margin-top: 16px; } p { margin: 0 0 16px; max-width: 60ch; }
+.view { position: sticky; top: 32px; align-self: start; } #stage { position: relative; height: min(620px, 70vh); background: #dbe8e3; border-radius: 16px; overflow: hidden; } #stage canvas { display: block; }
+#tag { position: absolute; left: 0; top: 0; z-index: 1; padding: 6px 12px; border-radius: 8px; background: #a62512; color: #fff; font-weight: 600; white-space: nowrap; pointer-events: none; } #tag[hidden] { display: none; }
+button { min-height: 44px; padding: 0 16px; font: inherit; font-weight: 600; color: #0d625a; background: #fff; border: 2px solid #0d625a; border-radius: 22px; cursor: pointer; } button:hover { background: #e3efeb; } button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid #14211f; outline-offset: 2px; }
+.row, #parts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; } .view .row { margin-top: 16px; }
+textarea { box-sizing: border-box; width: 100%; height: 260px; margin: 8px 0; padding: 12px; font: 0.9375rem/1.4 ui-monospace, monospace; border: 1px solid #6b7d78; border-radius: 8px; } summary { min-height: 44px; line-height: 44px; cursor: pointer; font-weight: 600; } #error { color: #a62512; } #result ul { margin: 0; padding-left: 20px; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } .view { position: static; } #stage { height: 380px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="view"><div id="stage"><div id="tag" hidden></div></div><div class="row"><button id="open" type="button">Look inside</button></div></div>
+  <div>
+    <h1 id="name">Coffee machine</h1>
+    <p>Built in this page from a short list of parts. It shows what is where. It is not to scale.</p>
+    <div class="row"><button id="coffee" type="button">Coffee machine</button><button id="air" type="button">Air compressor</button></div>
+    <h2>Find a part</h2><ul id="parts"></ul>
+    <details><summary>Change the list</summary><label for="spec">The machine, as an AI agent would send it</label><textarea id="spec" spellcheck="false"></textarea><p id="error" role="alert"></p><button id="redraw" type="button">Draw it</button></details>
+    <h2>Check the coffee machine's guide</h2><p>Machine Maker compares each line with the manual. Both are made up, and one line is not in the manual. No AI runs here.</p>
+    <button id="check" type="button">Check the guide</button><div id="result" aria-live="polite"></div>
+  </div>
+</main>
+</body>
+</html>

@@ -26,6 +26,9 @@ and the machine stays out of use if the numbers are wrong.
 | Works in a real browser, from fault to back in use | 15 [stories in Chrome](tests/browser.mjs) |
 | Lets the AI agent in your browser use it (WebMCP) | [webmcp.js](sites/shared/webmcp.js), and a story that runs it in Chrome |
 
+**A tool for other sites:** [Machine Maker](tools/machine-maker/README.md) is Puffy's 3D maker on its own. Your agent lists the parts, and the
+machine appears in 3D. It also checks a drafted repair guide against the manual's own words.
+
 **Not proven yet:** no live AI model has been tested, and no technician has checked the guides.
 
 Puffy is for equipment repair only, never for patient care. Every reading, price, hospital and company in the

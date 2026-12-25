@@ -3,6 +3,22 @@ import * as THREE from "three";
 export const COLOR = { cream: "#ffefcf", case: "#eef0ea", panel: "#39474a", vent: "#93a09c", teal: "#12766c", ink: "#14211f", steel: "#d5dcda", rubber: "#2b3d3a", foam: "#8d9c97", bed: "#4f9ecb", copper: "#d98d5f", hose: "#9fdccd", fault: "#e03a22" };
 export const smooth = (from, to, x) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
 
+function rounded(w, h, r) {
+  const s = new THREE.Shape(); const x = w / 2 - r; const y = h / 2 - r;
+  s.absarc(x, y, r, 0, Math.PI / 2); s.absarc(-x, y, r, Math.PI / 2, Math.PI); s.absarc(-x, -y, r, Math.PI, Math.PI * 1.5); s.absarc(x, -y, r, Math.PI * 1.5, Math.PI * 2); s.closePath();
+  return s;
+}
+
+/** Does this browser draw 3D without a graphics chip? Then one full picture can block the page for seconds. */
+export function drawsSlowly() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return false;
+    const info = gl.getExtension("WEBGL_debug_renderer_info"); const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  } catch { return false; }
+}
+
 /** A lit scene and the tools to model things in it. The machine and Puffy each stand in their own. */
 export class Studio {
   constructor(renderer) { this.scene = new THREE.Scene(); this.still = matchMedia("(prefers-reduced-motion: reduce)").matches; this.studio(renderer); }
@@ -49,5 +65,28 @@ export class Studio {
   coil(x, y, z, radius, height, turns, r, material) {
     const pts = Array.from({ length: turns * 14 + 1 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return [x + Math.cos(a) * radius, y + (i / (turns * 14)) * height, z + Math.sin(a) * radius]; });
     return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), turns * 22, r, 8), material);
+  }
+
+  /** Add a part. `away` is where it goes when the machine comes apart, `when` is its place in the order. */
+  part(key, away, when, ...meshes) {
+    const group = new THREE.Group(); group.add(...meshes);
+    group.userData = { away: new THREE.Vector3(...away), when };
+    group.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = !o.userData.flat; o.userData.color = o.material.color.clone(); } });
+    this.body.add(group); this.parts[key] = group; return group;
+  }
+
+  plastic(color = COLOR.case) { return this.mat(color, { roughness: 0.55, clearcoat: 0.15 }); }
+  /** A flat plate with rounded corners and a small bevel. */
+  plate(w, h, r, depth, material, x, y, z, bevel = 0.012) {
+    const g = new THREE.ExtrudeGeometry(rounded(w - 2 * bevel, h - 2 * bevel, r - bevel), { depth: depth - 2 * bevel, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 5, curveSegments: 14 });
+    return this.mesh(g, material, x, y, z + bevel);
+  }
+  /** Something round that points out of a front panel. */
+  dial(r, h, material, x, y, z, bevel) { const m = this.cylinder(r, h, material, x, y, z, bevel); m.rotation.x = Math.PI / 2; return m; }
+  /** Half of a cabinet: a hollow ring closed by a soft-edged face. */
+  shell(from, depth, faceAt, { w, h, y }) {
+    const ring = rounded(w, h, 0.2); ring.holes.push(rounded(w - 0.14, h - 0.14, 0.14)); const b = 0.07;
+    return [this.mesh(new THREE.ExtrudeGeometry(ring, { depth, bevelEnabled: false, curveSegments: 16 }), this.plastic(), 0, y, from),
+      this.mesh(new THREE.ExtrudeGeometry(rounded(w - 2 * b, h - 2 * b, 0.2 - b), { depth: 0.02, bevelSize: b, bevelThickness: b, bevelSegments: 8, curveSegments: 16 }), this.plastic(), 0, y, faceAt)];
   }
 }
