@@ -1,0 +1,16 @@
+/* The chat on a shop's page: small until someone talks, with the ready questions under it. */
+#agent-app { max-width: 860px; margin-top: 16px; --ns-fg: var(--ink); --ns-muted: var(--soft); --ns-border: var(--line); }
+#agent-app .chat { padding: 20px; border: 2px solid var(--line); border-radius: 24px; background: #fff; }
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: auto; } #agent-app.ns-composed-app.talking [data-ns-slot="chat"] { height: min(420px, 60vh); }
+#agent-app [data-ns-slot="chat"] > .ns-chat { min-height: 0; border: 0; border-radius: 0; background: none; }
+#agent-app .ns-msgs { padding: 0; } #agent-app .ns-msgs > .ns-msg.bot:first-child { max-width: none; padding: 0; background: none; font-size: 1.125rem; }
+#agent-app .ns-inputbar { flex-wrap: wrap; margin-top: 12px; padding: 0; border: 0; background: none; }
+#agent-app #ns-input { flex: 1 1 150px; width: 0; min-width: 0; min-height: 48px; border-color: var(--soft); font-family: inherit; } #agent-app #ns-send { min-height: 48px; }
+#agent-app:not(.talking) #ns-newchat, #agent-app .ns-action-status, #agent-app.talking #questions, #agent-app .ns-agents { display: none; }
+#questions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#agent-app #questions button { min-height: 44px; padding: 8px 16px; border: 2px solid var(--deep); border-radius: 22px; background: #fff; color: var(--deep); text-align: left; }
+#agent-app #questions button:hover { background: var(--deep); color: #fff; } #agent-app #questions button:disabled { opacity: .55; cursor: default; }
+#quick:not(:empty) { display: grid; gap: 8px; justify-items: start; margin-top: 16px; padding-top: 16px; border-top: 2px solid var(--line); } #quick .talk { width: 100%; }
+#agent-app #assistant-status { margin-top: 12px; font-size: 1.125rem; } #assistant-status:empty { display: none; }
+#agent-app .model { margin: 0; border: 0; background: none; } #agent-app .model > summary { padding: 0; color: var(--deep); } #agent-app .model > p { margin-bottom: 12px; }
+#agent-app .model .ns-settings-body { padding: 0; } #agent-app .model [data-ns-slot] { padding: 12px; border-radius: 14px; background: #fff; } #agent-app .model [data-ns-slot="header"] { margin-top: 12px; }

@@ -4,18 +4,58 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__NAME__</title>
+<meta name="description" content="__DESCRIPTION__">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 <script type="module" src="js/app.js"></script>
 <script type="module" src="site.js"></script>
 </head>
 <body>
-<header class="top"><a class="brand" href="./">__NAME__</a></header>
+<header class="top">
+  <a class="brand" href="./">__NAME__</a>
+  <nav aria-label="On this page"><a href="#parts">Parts</a><a href="#how">How it works</a><a href="#assistant">Ask us</a></nav>
+</header>
 <main>
-  <section class="intro"><h1>__HEADLINE__</h1><p>__INTRO__</p></section>
-  <section class="stock"><table><caption>Parts we can supply</caption><thead><tr><th>Part</th><th>Ready</th><th>Price</th><th>Terms</th></tr></thead><tbody id="stock"></tbody></table></section>
-  <p class="safety">Made-up demo company and data.</p>
-  __ASSISTANT__
+  <section class="intro">
+    <div><h1>__HEADLINE__</h1><p>__INTRO__</p><p class="made-up">Made-up demo company and data.</p></div>
+    <div id="side"></div>
+  </section>
+  <section id="parts" aria-labelledby="parts-title">
+    <h2 id="parts-title">Parts</h2>
+    <div id="shelf"></div>
+    <p class="stock"><button type="button" id="reset" class="link">Reset the demo stock</button> <span id="stock-note" role="status"></span></p>
+  </section>
+  <section id="requests" aria-labelledby="requests-title" hidden>
+    <h2 id="requests-title">Your requests</h2>
+    <p>Saved only in this browser, without your name.</p>
+    <ul></ul>
+    <details id="older" hidden><summary>Older requests</summary><ul></ul></details>
+  </section>
+  <section id="cannot" hidden><h2></h2><p></p><ul class="list"></ul></section>
+  <section id="how" aria-labelledby="how-title"><h2 id="how-title">How it works</h2><ol></ol></section>
+  <section id="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Ask __NAME__</h2>
+    <div id="agent-app">
+      <div class="chat">
+        <div data-ns-slot="chat"></div>
+        <div id="questions" role="group" aria-label="Ready questions"></div>
+        <div id="quick" aria-live="polite"></div>
+      </div>
+      <p id="assistant-status" role="status">Starting the chat…</p>
+      <details class="model">
+        <summary>AI model settings</summary>
+        <p>Your messages and this page's data go to the AI provider you choose here. You confirm anything that cannot be undone before it happens.</p>
+        <div data-ns-slot="settings"></div>
+        <div data-ns-slot="header"></div>
+      </details>
+      <div data-ns-slot="agents"></div>
+    </div>
+  </section>
 </main>
+<footer>
+  <h2>Other sites in this demo</h2>
+  <ul id="sites"></ul>
+  <p>Made-up demo company and data.</p>
+</footer>
 </body>
 </html>

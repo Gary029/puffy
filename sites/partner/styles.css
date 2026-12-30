@@ -1,23 +1,55 @@
 @import url("base.css");
 @import url("theme.css");
-.top { display: flex; align-items: center; height: 88px; padding-inline: var(--edge); background: var(--band); }
-.intro { padding: 40px var(--edge) 72px; background: var(--band); }
-.intro h1 { max-width: 18ch; margin: 0 0 16px; }
-.intro p { max-width: 46ch; margin: 0; }
-.stock { margin: 56px var(--edge) 24px; overflow-x: auto; }
-.safety { margin: 0 var(--edge); color: var(--soft); }
-table { width: 100%; min-width: 640px; border-collapse: collapse; text-align: left; }
-caption { margin-bottom: 12px; font-size: 2rem; font-weight: 800; line-height: 1.12; letter-spacing: -.02em; text-align: left; }
-th { color: var(--soft); font-size: 1rem; font-weight: 700; }
-th, td { padding: 16px 24px 16px 0; border-bottom: 2px solid var(--line); vertical-align: top; }
-td:first-child { font-weight: 700; }
-.window { width: min(560px, 100% - 48px); margin: 16px auto; } .top:has(+ .window) { height: 56px; } /* everything fits a window 600 px high */
-.window h1 { margin: 0 0 12px; font-size: 2rem; }
-.window dl { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 16px; margin: 12px 0; padding: 12px 0; border-block: 2px solid var(--line); }
-.window dt { color: var(--soft); } .window dd { margin: 0; font-weight: 700; }
-.window .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 16px; } .window .row { margin-top: 16px; }
-.window label { display: block; margin: 8px 0 4px; font-weight: 700; }
-.window input { width: 100%; min-height: 48px; padding: 0 16px; border: 2px solid var(--soft); border-radius: 14px; font: inherit; }
-.window .error { margin: 4px 0 0; color: var(--alert); font-weight: 700; }
-.row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; } .row .plain { min-height: 56px; }
-@media (max-width: 860px) { .top { height: 72px; } .intro { padding-block: 24px 48px; } }
+/* What the three shops share. How each one shows its parts is in its own theme file. */
+html { scroll-padding-top: 16px; }
+h1, h2, h3, h4, p, ul, ol, dl, dd { margin: 0; } ul, ol { padding: 0; list-style: none; }
+h3, h4 { font-size: 1.5rem; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; } h1:focus, h2:focus, h3:focus, h4:focus, li:focus { outline: none; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; min-height: 88px; padding: 12px var(--edge); background: var(--band); }
+.top .brand { max-width: 100%; margin-right: auto; overflow-wrap: anywhere; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 28px; } .top nav a, footer li a { display: inline-flex; align-items: center; min-height: 44px; }
+.intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: end; padding: 32px var(--edge) 56px; background: var(--band); }
+.intro h1 { max-width: 16ch; margin-bottom: 16px; font-size: min(clamp(2rem, 3.4vw, 3rem), 15vw); } .intro p { max-width: 44ch; }
+.intro .made-up { margin-top: 12px; font-size: 1rem; }
+main > section { padding-inline: var(--edge); } main > section:not(.intro) { padding-top: 56px; }
+main > section > h2 { margin-bottom: 12px; } main > section > h2 + p { max-width: 60ch; }
+.part > img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: contain; border-radius: 14px; }
+.part .number { font-variant-numeric: tabular-nums; font-weight: 700; } .part .fits { color: var(--soft); }
+.part dl { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.part dt { color: var(--soft); } .part dd { min-width: 0; font-weight: 700; }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; } .act .strong { flex-basis: 100%; }
+.main, .plain { max-width: 100%; padding-block: 8px; text-wrap: balance; } .act .main { min-height: 48px; }
+p { text-wrap: pretty; } .whole { display: inline-block; } .link { text-align: left; } .strong { font-weight: 700; } .rule { color: var(--soft); font-size: 1rem; } .error { color: var(--alert); font-weight: 700; }
+.talk:not(:empty) { grid-column: 1 / -1; display: grid; gap: 8px; justify-items: start; padding: 16px 20px; border-radius: 14px; background: var(--band); }
+.talk .rule, .talk q { color: var(--ink); } .talk q { text-decoration: line-through; }
+.answers { width: 100%; } .answers li { display: grid; gap: 4px; justify-items: start; padding: 12px 0; border-top: 2px solid var(--ink); } .answers button { margin-top: 4px; }
+.talk .plain { background: var(--page); } .talk .plain:hover { background: var(--deep); }
+.stock { margin-top: 16px; color: var(--soft); }
+#requests ul { margin-top: 16px; border-top: 2px solid var(--line); }
+#requests li { display: grid; grid-template-columns: 8rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 4px 24px; padding: 12px 0; border-bottom: 2px solid var(--line); } #requests li b { font-variant-numeric: tabular-nums; }
+summary { display: flex; align-items: center; width: fit-content; min-height: 44px; cursor: pointer; color: var(--deep); font-weight: 700; text-decoration: underline 2px; text-underline-offset: .25em; }
+#how ol { counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 24px; margin-top: 16px; }
+#how li { counter-increment: step; } #how h3 { margin-bottom: 4px; } #how h3::before { content: counter(step) ". "; } #how p { max-width: 40ch; }
+footer { margin-top: 72px; padding: 40px var(--edge) 48px; background: var(--band); } footer h2 { margin-bottom: 8px; font-size: 1.5rem; } footer ul { margin-bottom: 12px; }
+
+/* Windows: this page's own, and the one another site opens. That one must fit 700 x 600. */
+.ask { width: min(600px, 100% - 32px); max-height: calc(100% - 32px); overflow: auto; padding: 32px; border: 0; border-radius: 24px; background: var(--page); color: var(--ink); }
+.ask::backdrop { background: rgb(20 20 30 / .55); } body > dialog.ask button { margin: 0; }
+body > .ask h2, .window h1 { margin: 0 0 8px; font: 800 2rem/1.12 "Nunito Sans", sans-serif; }
+.window { width: min(620px, 100% - 48px); margin: 12px auto; } .top:has(+ .window) { min-height: 56px; padding-block: 8px; }
+:is(.ask, .window) dl { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 2px 20px; margin: 12px 0; padding: 10px 0; border-block: 2px solid var(--line); }
+:is(.ask, .window) dt { color: var(--soft); } :is(.ask, .window) dd { font-weight: 700; } .ask p + p { margin-top: 12px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 16px; } .fields > :last-child { grid-column: 1 / -1; }
+.fields label { display: block; margin: 6px 0 2px; font-weight: 700; }
+.fields input { width: 100%; min-height: 46px; padding: 0 16px; border: 2px solid var(--soft); border-radius: 14px; background: #fff; color: var(--ink); font: inherit; }
+.fields .error { margin: 2px 0 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 20px; } .window .row { margin-top: 14px; } .row .plain { min-height: 56px; }
+.pick { display: flex; gap: 14px; align-items: center; min-height: 56px; border-bottom: 2px solid var(--line); } .pick input { flex: none; width: 22px; height: 22px; }
+.reference { font-size: 1.5rem; white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .top { min-height: 72px; } .top .brand { flex-basis: 100%; }
+  .intro { grid-template-columns: minmax(0, 1fr); padding-block: 16px 32px; } main > section:not(.intro) { padding-top: 40px; }
+  #requests li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 560px) { .ask { padding: 20px; } .part dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
+@media (max-width: 20em) { .part dl, :is(.ask, .window) dl { grid-template-columns: minmax(0, 1fr); } }

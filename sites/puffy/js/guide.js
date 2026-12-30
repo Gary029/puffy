@@ -183,7 +183,7 @@ const inside = (m, v) => Number.isFinite(v) && v >= (m.min ?? -Infinity) && v <=
 /** Turn an approved guide into the rules, steps and readings that Machine and the page work with. */
 export function kitFrom(guide) {
   const { name, test, parts } = guide; const measures = test?.measures ?? []; const noun = name.toLowerCase();
-  const safe = { id: "make-safe", kind: "do", text: "Take the machine off the patient and hang a \"do not use\" tag on it. Unplug it before you touch or open any part.", count: "Before you start" };
+  const safe = { id: "make-safe", kind: "do", text: "If a patient is on it, move them to another working machine first. Hang a \"do not use\" tag on this one, and unplug it before you touch or open any part.", count: "Before you start" };
   const stop = (text) => [{ ...safe }, { id: "call-engineer", kind: "stop", count: "For an engineer", text }];
   const nameOf = (id) => parts.find((p) => p.id === id)?.name; const faults = {}; const notes = guide.notes ?? []; const placed = new Set(guide.problems.flatMap((p) => p.checks.filter((c) => !c.engineer).map((c) => `${p.id}/${c.id}`)));
   const general = notes.filter((n) => !placed.has(n.at)); // a warning about one check stands with that check, the rest at the start

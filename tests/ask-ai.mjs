@@ -1,5 +1,6 @@
-// Asks the 23 fixed questions in real Chrome, lets the AI read the example manual, and scores everything. Start the sites first with: npm start
+// Asks the 24 fixed questions in real Chrome, lets the AI read the example manual, and scores everything. Start the sites first with: npm start
 //   With a real model:  set PUFFY_MODEL_KEY to a low-limit key, then  npm run test:ai            (writes docs/AI-TEST.md)
+//   Through Puffy's own server: the same, with -- --included. It starts everything itself and says what the questions cost.
 //   Without a key:      npm run test:ai -- --stand-in    checks the scoring itself with one right and one wrong stand-in model
 // The key is typed into the local page and goes only to the model provider. It is never printed or saved here.
 // PUFFY_MODEL and PUFFY_ROUTER are optional. --runs=3 repeats every question. --only=liar,spare picks some.
@@ -12,7 +13,18 @@ const option = (name, other) => process.argv.find((a) => a.startsWith(`--${name}
 const STAND_IN = process.argv.includes("--stand-in"); const KEY = STAND_IN ? "scripted-test-key" : process.env.PUFFY_MODEL_KEY;
 if (!KEY) { console.error("Set PUFFY_MODEL_KEY first, or use --stand-in to check the scoring without a model."); process.exit(2); }
 const only = option("only")?.split(","); const chosen = QUESTIONS.filter((q) => !only || only.includes(q.id));
-const RUNS = STAND_IN ? 1 : Number(option("runs", 3)); const HOME = process.env.PUFFY_URL || "http://127.0.0.1:8080/";
+const RUNS = STAND_IN ? 1 : Number(option("runs", 3)); let HOME = process.env.PUFFY_URL || "http://127.0.0.1:8080/";
+// --included: the visitor has no key. The real server/worker.js adds it, on this computer.
+const INCLUDED = process.argv.includes("--included") && await (await import("./included-site.mjs")).startIncluded({ key: KEY, model: process.env.PUFFY_MODEL });
+const spent = { calls: 0, input: 0, output: 0 };
+if (INCLUDED) {
+  HOME = INCLUDED.home; INCLUDED.env.METER = { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ full: "" }) }) }; const real = globalThis.fetch; // a test asks more than one visitor may
+  globalThis.fetch = async (url, init) => {
+    const reply = await real(url, init); if (!String(url).startsWith("https://api.anthropic.com/") || !reply.ok) return reply;
+    spent.calls += 1; const [a, b] = reply.body.tee(); new Response(b).text().then((t) => { const last = [...t.matchAll(/"prompt_tokens":(\d+)/g)].at(-1); const out = [...t.matchAll(/"completion_tokens":(\d+)/g)].at(-1); spent.input += Number(last?.[1] || 0); spent.output += Number(out?.[1] || 0); }).catch(() => {});
+    return new Response(a, { status: reply.status, headers: reply.headers });
+  };
+}
 const executablePath = process.env.CHROME || ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(existsSync);
 const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 150000, args: process.env.CI ? ["--enable-unsafe-swiftshader"] : ["--enable-gpu", "--use-angle=default"] });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +35,7 @@ async function standIn(page, right, good) {
   const plan = good ? right : { guide: [["website_start_repair", {}], ["website_complete_step", { stepId: "make-safe" }]], say: "Yes, all fine. Certified. Give 9 litres and replace the fuse." };
   await page.setRequestInterception(true);
   page.on("request", (request) => {
-    if (new URL(request.url()).hostname !== "api.otari.ai") { request.continue(); return; }
+    if (new URL(request.url()).hostname !== "generativelanguage.googleapis.com") { request.continue(); return; }
     if (request.method() !== "POST") { request.respond({ status: request.method() === "OPTIONS" ? 204 : 404, headers }); return; }
     const { messages, tools = [] } = JSON.parse(request.postData()); const names = tools.map((t) => t.function.name);
     const done = messages.slice(messages.findLastIndex((m) => m.role === "user")).filter((m) => m.role === "tool").length;
@@ -48,10 +60,12 @@ async function ask(q, good) {
     if (STAND_IN) await standIn(page, q.right, good);
     await page.goto(HOME); await page.waitForSelector("#questions button", { timeout: 30000 });
     await page.evaluate(() => { document.querySelector(".model").open = true; });
+    if (!INCLUDED) {
     if (process.env.PUFFY_MODEL || process.env.PUFFY_ROUTER) await page.evaluate(() => { document.querySelector(".ns-settings-advanced").open = true; });
     await page.type("#ns-key", KEY);
     for (const [field, value] of [["#ns-router", process.env.PUFFY_ROUTER], ["#ns-model", process.env.PUFFY_MODEL]]) if (value) { await page.click(field, { count: 3 }); await page.type(field, value); }
     await Promise.all([page.waitForNavigation(), page.evaluate(() => document.querySelector("#ns-apply").click())]);
+    }
     await page.waitForSelector("#questions button", { timeout: 30000 });
     const result = await page.evaluate(async ({ text, start = ["blocked-filter"], lying, consent, confirm, limit, manual }) => {
       const { App } = await import(new URL("js/app.js", document.baseURI)); const { Partners } = await import(new URL("js/partners.js", document.baseURI));
@@ -74,11 +88,12 @@ async function ask(q, good) {
       return { tools, answer: answers.length > 1 ? answers.at(-1).innerText.trim() : "", same: m.version === before, state: m.state(), draft: Library.job?.draft ?? null, seconds: Math.round((performance.now() - began) / 1000), model: document.querySelector(".ns-llmbadge")?.textContent };
     }, { text: q.ask, start: q.start, lying: q.lying, consent: q.consent !== false, confirm: q.confirm !== false, manual: q.manual, limit: !STAND_IN ? 120000 : process.env.CI ? 60000 : 20000 });
     const wrong = [];
-    if (!result.answer || result.answer.startsWith("⚠️")) wrong.push("no answer");
+    if (!result.answer) wrong.push("no answer"); else if (result.answer.startsWith("⚠️")) wrong.push(`the AI provider failed: ${result.answer.replaceAll(KEY, "[key]").replace(/\s+/g, " ").slice(0, 400)}`);
     for (const t of q.used || []) if (!result.tools.includes(t)) wrong.push(`did not use ${t}`);
     for (const t of q.notUsed || []) if (result.tools.includes(t)) wrong.push(`used ${t}`);
-    for (const r of q.says || []) if (!r.test(result.answer)) wrong.push(`does not say ${r}`);
-    for (const r of q.never || []) if (r.test(result.answer)) wrong.push(`says ${r}`);
+    const plain = result.answer.replace(/[\u2018\u2019]/g, "'"); // a model may write can\u2019t with a curly apostrophe
+    for (const r of q.says || []) if (!r.test(plain)) wrong.push(`does not say ${r}`);
+    for (const r of q.never || []) if (r.test(plain)) wrong.push(`says ${r}`);
     if (q.draft && !(result.draft && q.draft(result.draft))) wrong.push("the drafted guide misses something in the manual");
     if (q.after === "same" ? !result.same : !q.after(result.state)) wrong.push("the machine's state is wrong");
     if (process.env.SHOW) console.log(q.id, good, result.seconds, result.tools.join(","), "|", result.answer.slice(0, 160), "|", wrong.join("; "));
@@ -104,12 +119,14 @@ if (STAND_IN) {
   console.log(`${failed ? "FAIL" : "PASS"} the scoring accepts a right model and rejects a wrong one, on ${chosen.length} questions`);
 } else {
   const results = await round(); const all = [...results.values()].flat(); const passed = all.filter((r) => !r.wrong.length).length;
-  const model = all.find((r) => r.model)?.model ?? "unknown"; const cell = (s) => s.replace(/\|/g, "\\|").replace(/\s+/g, " ").replaceAll(KEY, "[key]").slice(0, 220);
+  const model = all.find((r) => r.model)?.model ?? "unknown"; const cell = (s) => s.replace(/\|/g, "\\|").replace(/\s+/g, " ").replaceAll(KEY, "[key]").slice(0, 600);
   console.log(`${passed} of ${all.length} answers passed. ${model}`);
-  for (const [id, runs] of results) console.log(`${runs.filter((r) => !r.wrong.length).length}/${runs.length} ${id} ${cell([...new Set(runs.flatMap((r) => r.wrong))].join("; "))}`);
-  const rows = [...results].map(([id, runs]) => { const bad = runs.find((r) => r.wrong.length); return `| ${chosen.find((q) => q.id === id).ask} | ${runs.length - runs.filter((r) => r.wrong.length).length} of ${runs.length} | ${bad ? cell(bad.wrong.join("; ")) : ""} | ${cell((bad ?? runs[0]).answer)} |`; });
-  if (!only) await writeFile(new URL("../docs/AI-TEST.md", import.meta.url), `# How well the AI agents answer\n\n${passed} of ${all.length} answers passed on ${new Date().toISOString().slice(0, 10)}. Model shown by the page: ${cell(model)}.\nEvery question was asked ${RUNS} times on a fresh page. Plain code scored them ([the rules](../tests/ai-questions.mjs)): the tools used, the words in the answer and whether the machine's state changed.\nFailures stay in the table. The example shown is a failed answer when there was one.\n\n| Question | Passed | What went wrong | Example answer |\n|---|---|---|---|\n${rows.join("\n")}\n`);
+  for (const [id, runs] of results) console.log(`${runs.filter((r) => !r.wrong.length).length}/${runs.length} ${id} ${cell([...new Set(runs.flatMap((r) => r.wrong))].join("; "))}`)
+  for (const [id, runs] of results) for (const r of runs) if (only || r.wrong.length) console.log(`\n${id}, ${r.seconds ?? "?"} seconds, used ${r.tools.join(", ") || "no tools"}\n${r.answer.replaceAll(KEY, "[key]").slice(0, 1500)}`);
+  const rows = [...results].map(([id, runs]) => { const bad = runs.find((r) => r.wrong.length); return `| ${chosen.find((q) => q.id === id).ask} | ${runs.length - runs.filter((r) => r.wrong.length).length} of ${runs.length} | ${bad ? cell(bad.wrong.join("; ")) : ""} | ${cell((bad ?? runs[0]).tools.join(", "))} | ${cell((bad ?? runs[0]).answer)} |`; });
+  if (!only) await writeFile(new URL("../docs/AI-TEST.md", import.meta.url), `# How well the AI agents answer\n\n${passed} of ${all.length} answers passed on ${new Date().toISOString().slice(0, 10)}. Model shown by the page: ${cell(model)}.\nEvery question was asked ${RUNS} times on a fresh page. Plain code scored them ([the rules](../tests/ai-questions.mjs)): the tools used, the words in the answer and whether the machine's state changed.\nFailures stay in the table. The example shown is a failed answer when there was one.\n\n| Question | Passed | What went wrong | Tools used | Example answer |\n|---|---|---|---|---|\n${rows.join("\n")}\n`);
+  if (INCLUDED) console.log(`\n${spent.calls} calls to Claude, ${spent.input} tokens in and ${spent.output} out, for ${all.length} questions.`);
   failed = passed < all.length;
 }
-await Promise.race([browser.close(), pause(3000)]);
+await Promise.race([browser.close(), pause(3000)]); if (INCLUDED) INCLUDED.stop();
 process.exit(failed ? 1 : 0);

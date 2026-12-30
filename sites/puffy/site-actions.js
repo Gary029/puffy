@@ -7,7 +7,8 @@ import { Library } from "./js/library.js";
 import { CASES, PLACES, SHAPES } from "./js/guide.js";
 import { checkAnswer } from "./js/check.js";
 import { History } from "./js/history.js";
-import { warningOf, watch } from "./js/watch.js";
+import { machines } from "./js/fleet.js";
+import { FleetView } from "./js/fleet-view.js";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 const text = (maxLength, description) => ({ type: "string", maxLength, description });
@@ -18,8 +19,8 @@ const quote = text(2000, "The sentence or table row that says this, copied word 
 export function registerActions(actions) {
   actions.register({
     name: "get_machine_state", effect: "read", inputSchema: none,
-    description: "Read the machine's readings, the fault the site's rules found, the current repair step, what is already checked, any part request, the partner sites' links and the version. Call it before answering about this machine, and again in each turn that needs it: the technician can also use the page.",
-    execute: () => ({ ...App.machine.state(), partners: PARTNERS.map(({ name, origin }) => ({ name, link: `${origin}/` })) }),
+    description: "Read the machine's readings with the normal range of each, the fault the site's rules found, the current repair step, what is already checked, any part request, the partner sites' links when a part is needed, and the version. Call it once in each turn that is about this machine: the technician can also use the page.",
+    execute: () => ({ ...App.machine.state(), ...(App.machine.fault?.partId ? { partners: PARTNERS.map(({ name, origin }) => ({ name, link: `${origin}/` })) } : { partners: "none, because no part is needed now" }) }),
   });
   actions.register(lookUpFault({
     description: "Read the guide for one fault of the machine on the page: the rule that finds it, why it happens, the part and every step. Call it for questions about a fault other than the current one. A wrong faultId returns the list of right ones.",
@@ -28,8 +29,8 @@ export function registerActions(actions) {
   }));
   actions.register({
     name: "read_trends", effect: "read", inputSchema: none,
-    description: "Read which of the hospital's oxygen machines may break soon. The site's own statistics follow 30 days of readings per machine and give the days left until a limit. Call it for questions about other machines, early warnings or what to check this week.",
-    execute: () => ({ note: "Made-up demo readings. The days are an estimate from a straight line, not a promise.", machines: watch().map(({ values, ...row }) => ({ ...row, warning: warningOf(row) })) }),
+    description: "Read the list of all the hospital's machines, worst first: which are out of use, which may break soon and in how many days, single low readings, and when each regular check is due. The site's own statistics follow 30 days of readings. Call it for questions about other machines, early warnings or what to do first.",
+    execute: () => ({ note: "The days are an estimate from a straight line, not a promise.", machines: machines(FleetView.benches(App)).slice(0, 40).map(({ unit, type, status, why, last, due, trend }) => ({ unit, type, status, why, lastCheck: last, nextCheck: due, ...(trend && { reading: trend.reading, now: `${trend.now} ${trend.measuredIn}`, limit: `${trend.limit} ${trend.measuredIn}`, ...(trend.days !== undefined && { daysLeft: trend.days }) }) })) }),
   });
   actions.register({
     name: "read_history", effect: "read", inputSchema: none,
@@ -49,8 +50,8 @@ export function registerActions(actions) {
     execute: ({ open }) => App.look(open),
   });
   actions.register({
-    name: "start_repair", effect: "write", inputSchema: none,
-    description: "Only when the technician asks to start, begin the repair guide for the current fault. Returns the first step.",
+    name: "start_repair", effect: "irreversible", inputSchema: none,
+    description: "Only when the technician asks to start, begin the repair guide for the current fault. The browser asks the technician to confirm. Returns the first step.",
     execute: () => { const result = App.machine.startRepair(); if (result.ok) App.look(true); return result; },
   });
   actions.register({

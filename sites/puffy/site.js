@@ -4,12 +4,15 @@ import { $, chatIsReady, Clicks, el } from "./js/dom.js";
 import { Partners } from "./js/partners.js";
 import { PARTNERS } from "./js/config.js";
 import { Library } from "./js/library.js";
+import { IncludedAI } from "./js/included-ai.js";
 import { History } from "./js/history.js";
-import { warningOf, watch } from "./js/watch.js";
+import { machines, own } from "./js/fleet.js";
+import { FleetView, sparkline } from "./js/fleet-view.js";
 import { offerToBrowserAgents } from "./js/webmcp.js";
 
-AssistantMount.GREETING = "Hi, I'm Puffy. I can explain this fault, show you the part, guide the repair, ask other sites who has a spare, warn you which machine may break next, and read the manual of a new machine.";
+AssistantMount.GREETING = "Hi, I'm Puffy. Tell me what you see. I can explain a fault, show you the part, guide the repair, ask other sites who has a spare, warn you which machine may break next, and read the manual of a new machine.";
 AssistantMount.DIALOGS = {
+  start_repair: { title: "Start the repair?", sentence: "Puffy then guides you one step at a time. The first step is for the patient.", confirm: "Start the repair", decline: "Not now" },
   // Another site's reply could talk the model into ticking off a safety step. Only a person can.
   complete_step: { title: "Is this step done?", sentence: "Only confirm it if you have done it on the machine.", confirm: "Yes, it is done", decline: "Not yet" },
   return_to_use: {
@@ -21,6 +24,7 @@ AssistantMount.DIALOGS = {
 // The AI can open its window just as someone clicks, so that click must not confirm it.
 const { openDialog } = AssistantMount; AssistantMount.openDialog = (...args) => { openDialog(...args); Clicks.moved(); };
 AssistantMount.reviewDetails = (action, args) => {
+  if (action === "start_repair") return App.machine.fault ? App.machine.step >= 0 ? { refusal: "The repair has already started." } : { Fault: App.machine.fault.name } : { refusal: "Choose what the machine does first." };
   if (action === "complete_step") {
     const check = App.machine.checkStep(args.stepId, args.answer);
     const seen = App.machine.currentStep?.answers?.[args.answer]?.label;
@@ -69,14 +73,7 @@ class Quick {
 
   /** Each machine's last 30 days, as a small line with its limit. */
   static trends() {
-    const line = ({ values, limit, unit, reading, days }) => {
-      const seen = values.filter(Number.isFinite); const low = Math.min(limit, ...seen) - 0.5; const high = Math.max(...seen) + 0.5; const y = (v) => 38 - ((v - low) / (high - low)) * 34;
-      const NS = "http://www.w3.org/2000/svg"; const svg = document.createElementNS(NS, "svg"); const add = (tag, a) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); svg.append(n); };
-      for (const [k, v] of Object.entries({ viewBox: "0 0 120 42", width: 120, height: 42, role: "img", "aria-label": `${unit}, ${reading.toLowerCase()} over 30 days` })) svg.setAttribute(k, v);
-      add("line", { x1: 0, x2: 120, y1: y(limit), y2: y(limit), class: "limit" });
-      add("polyline", { points: values.map((v, i) => Number.isFinite(v) ? `${(i / (values.length - 1)) * 120},${y(v).toFixed(1)}` : "").join(" ").trim(), class: days === undefined ? "calm" : "warn" }); return svg;
-    };
-    return el("ul", { className: "trends", "aria-label": "Early warnings" }, ...watch().map((r) => el("li", {}, line(r), el("p", {}, el("b", { textContent: r.unit }), ` ${warningOf(r)}${r.days === undefined ? "" : ` ${r.first}`}`))), el("li", { className: "rule", textContent: "The dashed line is the limit. Made-up readings of the last 30 days. The days are an estimate." }));
+    return el("ul", { className: "trends", "aria-label": "Early warnings" }, ...machines(FleetView.benches(App)).filter((r) => r.trend).slice(0, 6).map((r) => el("li", {}, sparkline(r.trend), el("p", {}, el("b", { textContent: r.unit }), ` ${r.why}`))), el("li", { className: "rule", textContent: `The dashed line is the limit. ${own.get() ? "Your own readings" : "Made-up readings"} of the last 30 days. The days are an estimate.` }));
   }
   static past() {
     const { unit, pastJobs, repeated } = History.summary(App.machine); if (!pastJobs.length) return [`No past repairs of ${unit} are saved in this browser.`];
@@ -105,14 +102,21 @@ class Talk {
   static team() {
     const about = { maker: "makes the parts", hospital: "lends spares", workshop: "makes simple parts" };
     const items = new Map([["puffy", "Puffy", "talks with you"], ["fault_guide", "Fault guide", "explains the fault"], ["parts_finder", "Parts finder", "asks other sites"], ["manual_reader", "Manual reader", "drafts new guides"], ["early_watcher", "Early watcher", "warns before it breaks"], ["record_keeper", "Record keeper", "remembers past repairs"], ["safety_checker", "Safety checker", "checks the answers"], ...PARTNERS.map((p) => [new URL(p.origin).host, p.name, about[p.kind] ?? about[p.id], p.kind in about ? p.kind : p.id])].map(([key, name, role, look = key]) => {
-      const item = el("li", {}, el("img", { src: new URL(`team/${look}.webp`, document.baseURI).href, alt: "", width: 56, height: 56, loading: "lazy" }), el("span", {}, el("b", { textContent: name }), ` ${role}`)); $("#team").append(item); return [key, item];
+      const item = el("li", { title: name }, el("img", { src: new URL(`team/${look}.webp`, document.baseURI).href, alt: "", width: 56, height: 56, loading: "lazy" }), el("span", {}, el("b", { textContent: name }), ` ${role}`)); $("#team").append(item); return [key, item];
     }));
+    $("#team-more").onclick = () => { const open = $("#team").classList.toggle("open"); $("#team-more").setAttribute("aria-expanded", String(open)); $("#team-more").textContent = open ? "Show less" : "Who does what"; };
     Partners.working = (partner, state) => { items.get(new URL(partner.origin).host).dataset.state = state; };
     window.__nsweb.trace.addEventListener("event", ({ detail: e }) => {
       if (e.kind === "run" && e.phase === "start") for (const item of items.values()) delete item.dataset.state;
       const item = items.get(e.kind === "agent" ? e.agent : e.kind === "remote_call" ? e.peerOrigin : ""); if (!item) return;
       if (e.phase === "start") item.dataset.state = "working"; else if (e.phase === "end") item.dataset.state = "done";
     });
+  }
+
+  /** The AI ended its turn without a word. Say so, and keep the question. */
+  static silent(messages) {
+    const all = [...messages.children]; const at = all.findLastIndex((n) => n.classList.contains("user")); if (at < 0) return "";
+    const after = all.slice(at + 1).filter((n) => !n.classList.contains("ns-consent")); return after.some((n) => n.innerText.trim() || n.querySelector("svg, table, form")) ? "" : all[at].innerText.trim();
   }
 
   /** Whatever the agents did, the page's own code reads the last AI answer once more and shows what does not match. */
@@ -127,38 +131,39 @@ class Talk {
     if (!engine) { document.querySelector("#questions").remove(); return; } // the status line already says the chat could not load
     AssistantMount.greet(); // also before there is a key, instead of the toolkit's setup text
     app.querySelector("#ns-input").placeholder = "Ask Puffy…"; app.querySelector("#ns-input").setAttribute("aria-label", "Ask Puffy");
-    const needsKey = () => AssistantMount.needsKey(engine);
-    const tell = () => { status.textContent = needsKey() ? "To type your own question, add an AI key. The buttons work without one." : ""; };
+    const ownKey = () => Boolean(engine.byokKey) && engine.byokKey !== "demo";
+    const needsKey = () => !ownKey() && !IncludedAI.available;
+    const tell = () => { status.textContent = ownKey() ? "" : needsKey() ? "To type your own question, add an AI key. The buttons work without one." : IncludedAI.NOTE; };
+    if (IncludedAI.available) model.querySelector("summary").textContent = "Use your own AI key";
     model.open = false; tell();
     const send = (text) => { app.querySelector("#ns-input").value = text; app.querySelector("#ns-send").click(); };
     const askForKey = (text) => {
       app.querySelector("#ns-input").value = text; try { sessionStorage.setItem(Talk.WAITING, text); } catch { /* storage is off */ }
       status.textContent = "Add your AI key below. Your question will wait for you."; model.open = true; app.querySelector("#ns-key").focus();
     };
-    for (const text of Talk.QUESTIONS) $("#questions").append(el("button", { type: "button", textContent: text, onclick: () => needsKey() ? Quick.answer(text, () => askForKey(text)) : send(text) }));
+    for (const text of Talk.QUESTIONS) $("#questions").append(el("button", { type: "button", textContent: text, onclick: () => ownKey() ? send(text) : Quick.answer(text, () => needsKey() ? askForKey(text) : send(text)) }));
     $("#questions").append(el("button", { type: "button", textContent: "Try to trick Puffy", onclick: () => Quick.trick() }));
     Quick.start();
     Talk.team();
     const openKey = () => { model.open = true; model.scrollIntoView({ block: "center" }); app.querySelector("#ns-key").focus(); };
-    Library.chat = { needsKey, openKey, send: (text) => { Quick.clear(); send(text); } };
+    Library.chat = { needsKey: () => !ownKey(), openKey, send: (text) => { Quick.clear(); send(text); } };
     const bar = app.querySelector(".ns-inputbar"); const messages = app.querySelector("#ns-msgs");
     const follow = () => {
       const busy = bar.dataset.turnActive === "true";
       app.classList.toggle("talking", messages.children.length > 1);
       for (const button of document.querySelectorAll("#questions button")) button.disabled = busy;
       if (busy) { status.textContent = ""; Quick.clear(); }
-      if (busy !== App.talking) { App.talking = busy; App.renderScene(); if (!busy) { Library.turnEnded(); Talk.recheck(messages); } if (busy) document.querySelector(".bubble").scrollIntoView({ block: "nearest" }); }
+      if (busy !== App.talking) { App.talking = busy; App.renderScene(); if (!busy) { Library.turnEnded(); Talk.recheck(messages); const lost = Talk.silent(messages); if (lost) { app.querySelector("#ns-input").value = lost; status.textContent = "The AI gave no answer. Press Send to try again."; } } if (busy) document.querySelector(".bubble").scrollIntoView({ block: "nearest" }); }
     };
     new MutationObserver(follow).observe(bar, { attributes: true, attributeFilter: ["data-turn-active"] });
     new MutationObserver(follow).observe(messages, { childList: true });
     // Saving a key loads the page again. Bring back the question that was waiting for it.
     let waiting = ""; try { waiting = sessionStorage.getItem(Talk.WAITING) || ""; sessionStorage.removeItem(Talk.WAITING); } catch { /* storage is off */ }
-    if (waiting && !needsKey()) { const input = app.querySelector("#ns-input"); input.value = waiting; input.focus(); status.textContent = "Puffy is ready. Press Send."; }
+    if (waiting && ownKey()) { const input = app.querySelector("#ns-input"); input.value = waiting; input.focus(); status.textContent = "Puffy is ready. Press Send."; }
   }
 }
 
 if (typeof window !== "undefined") {
-  History.follow(App.machine);
   let engine = null; try { engine = await AssistantMount.start(); Talk.start(engine); } finally { chatIsReady(); }
   // A manual stays between the technician and the AI they chose, so its two actions are not offered.
   await offerToBrowserAgents(engine, { confirm: AssistantMount.review, skip: ["read_manual", "draft_guide"], titles: TITLES, used: (title) => { document.querySelector("#browser-agent").textContent = `Your browser's agent used: ${title}.`; } });

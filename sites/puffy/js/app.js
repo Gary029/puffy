@@ -5,11 +5,14 @@ import { HEALTHY, OXYGEN } from "./rules.js";
 import { PARTS } from "./parts.js";
 import { Partners } from "./partners.js";
 import { Library } from "./library.js";
+import { History, recordOf } from "./history.js";
+import { fleetNow } from "./fleet.js";
+import { FleetView, placeOf, recordText, recordView } from "./fleet-view.js";
 import { $, chatReady, Clicks, el } from "./dom.js";
 
 /** The page. Its buttons and the agent's actions call the same Machine methods. */
 export class App {
-  static machine = new Machine();
+  static machine = new Machine(""); // it starts with the question what the technician sees
   static looking = false; // the visitor opened the machine
   static offers = null;
   static notice = "";
@@ -29,6 +32,8 @@ export class App {
     Clicks.guard();
     App.machine.listeners.push(() => { Clicks.moved(); App.render(); });
     Library.changed = (moved) => { App.render(); if (moved) { $("#now-title").focus({ preventScroll: true }); $("#now").scrollIntoView({ block: "nearest" }); } };
+    App.resume();
+    FleetView.start(App);
     App.setUp();
     App.sliders();
     App.render();
@@ -44,15 +49,33 @@ export class App {
     }
   }
 
+  /** Go on with the job this browser saved, also when another tab moved it. */
+  static resume() {
+    const m = App.machine; const { last, job } = History.open(); const { kit, unit } = placeOf(last);
+    if (kit && (kit !== m.kit || unit !== m.unit)) m.use(kit, unit);
+    if (kit && job) m.restore(job);
+    History.follow(m);
+    const waiting = History.pending.get(); History.pending.set(null); const partner = waiting && Partners.ALL.find((p) => p.name === waiting.partner);
+    if (partner && waiting.job === m.job.id && !m.part) App.notice = `This page closed while a request at ${partner.name} was open. If you confirmed it there, look at "Your requests" on ${new URL(partner.origin).host} before you ask again.`;
+    addEventListener("storage", (e) => {
+      if (e.key === "puffy-history" || e.key === "puffy-fleet") FleetView.draw(App);
+      if (e.key === "puffy-open" && !App.pending) App.sync();
+    });
+  }
+  /** Take over what another tab did with this machine. */
+  static sync() {
+    const m = App.machine; const { job } = History.open(m.place); if (job && JSON.stringify(job) !== JSON.stringify(m.snapshot())) { App.forget(); m.restore(job); }
+  }
+
   /** Drop what the partner sites said. An answer still on its way is then ignored. */
   static forget() { App.offers = null; App.waiting = []; App.round = null; App.onForget(); }
   static onForget() {}
 
-  /** Stand beside another machine. */
-  static use(id) {
+  /** Stand beside another machine, and go on with its open job. */
+  static use(id, fresh = false, unit = undefined) {
     if (Library.job) Library.drop();
     App.forget(); App.looking = false; App.notice = "";
-    App.machine.use(Library.get(id) ?? OXYGEN); App.setUp(); App.render(); $("#now-title").focus({ preventScroll: true }); scrollTo({ top: 0 });
+    const kit = Library.get(id) ?? OXYGEN; const { job } = History.open(unit && unit !== kit.unit ? `${kit.id}|${unit}` : kit.id); App.machine.use(kit, unit); if (job && !fresh) App.machine.restore(job); App.setUp(); App.render(); $("#now-title").focus({ preventScroll: true }); scrollTo({ top: 0 });
   }
 
   /** The parts of the page that change with the machine: its name, its faults, where the guide comes from and its reports. */
@@ -61,7 +84,8 @@ export class App {
     const machines = Library.kits.map((k) => el("button", { type: "button", textContent: k === OXYGEN ? "Oxygen machine" : k.name, "data-id": k.id, onclick: () => App.use(k.id) }));
     $("#machines").replaceChildren(...machines, el("button", { type: "button", className: "add", textContent: "Add a manual", onclick: () => Library.add() }));
     $("#examples").replaceChildren(...Object.entries(kit.scenarios).map(([id, { label }]) => el("button", { type: "button", textContent: label, onclick: () => App.show(id), "data-id": id })));
-    $("#faults details").hidden = Boolean(guide); $("#faults h2").textContent = guide?.approvedBy ? "Choose another problem" : "Try another fault";
+    $("#faults details").hidden = Boolean(guide) || App.machine.unit !== kit.unit; // example readings are for the demo machines
+    $("#faults h2").textContent = guide?.approvedBy ? "Choose another problem" : "Try another fault";
     $("#model-note").hidden = !guide;
     const source = $("#source"); source.replaceChildren(); source.hidden = !guide;
     if (guide?.approvedBy) source.append(`Puffy made this guide from "${guide.manual.title}". ${guide.approvedBy} compared each line with the manual on ${guide.approvedOn}. ${guide.made ? "The machine and its manual are made up. " : ""}`, el("button", { type: "button", className: "link", textContent: "Remove this guide", onclick: () => App.removeGuide(kit) }));
@@ -70,12 +94,14 @@ export class App {
   }
 
   static async removeGuide(kit) {
-    if (await App.dialog("Remove this guide?", [el("p", { textContent: `The guide for "${kit.name}" is deleted from this browser. You can add the manual again.` })], "Remove it", "Keep it")) { Library.remove(kit.id); App.use(OXYGEN.id); }
+    if (await App.dialog("Remove this guide?", [el("p", { textContent: `The guide for "${kit.name}" is deleted from this browser. You can add the manual again.` })], "Remove it", "Keep it")) { Library.remove(kit.id); App.use(OXYGEN.id); History.forget(kit.id); }
   }
 
   static load(id) { App.forget(); App.looking = false; App.notice = ""; return App.machine.loadScenario(id); }
   /** Load a fault from the list further down, and bring the machine back into view. */
-  static show(id) { App.load(id); $("#now-title").focus({ preventScroll: true }); scrollTo({ top: 0 }); }
+  static async show(id) {
+    if (!await App.leave("Stop this repair?", "Stop it")) return;
+    App.load(id); $("#now-title").focus({ preventScroll: true }); scrollTo({ top: 0 }); }
   /** A part inside the case is shown by opening the machine. A part on the outside is already in view. */
   static isInside(id) { return App.machine.kit.guide ? App.machine.kit.guide.parts.some((p) => p.id === id && p.place === "inside") : true; }
   static look(open) {
@@ -91,14 +117,14 @@ export class App {
     return result;
   }
 
-  /** Save a part request only if that partner's own window gave the reference. The agent cannot invent one. */
   /** The site's own second look at an AI answer. Numbers from the rules, the partners' offers and the early warnings count as known. */
   static checkAnswer(answer) {
-    const m = App.machine; const known = [m.fault && [m.fault.rule, m.fault.why, ...m.fault.steps.map((s) => s.text)], Object.values(m.kit.faults).map((f) => [f.rule, ...f.steps.map((s) => s.text)]), watch().map((r) => [`${r.now} ${r.measuredIn}`, `${r.perWeek ?? 0} ${r.measuredIn}`, `${Math.abs(r.perWeek ?? 0)} ${r.measuredIn}`, `${r.limit} ${r.measuredIn}`])];
+    const m = App.machine; const draft = Library.job?.draft; const known = [draft && JSON.stringify([draft.problems, draft.test]), m.fault && [m.fault.rule, m.fault.why, ...m.fault.steps.map((s) => s.text)], Object.values(m.kit.faults).map((f) => [f.rule, ...f.steps.map((s) => s.text)]), watch(fleetNow()).map((r) => [r.odd && `${r.odd.value} ${r.measuredIn}`, `${r.now} ${r.measuredIn}`, `${r.perWeek ?? 0} ${r.measuredIn}`, `${Math.abs(r.perWeek ?? 0)} ${r.measuredIn}`, `${r.limit} ${r.measuredIn}`])];
     return checkAnswer(answer, m.state(), known.flat(3).filter(Boolean).join(" "));
   }
+  /** Save a part request only if that partner's own window gave the reference. The agent cannot invent one. */
   static recordPart(args) {
-    return Partners.redeem(args, () => App.machine.recordPart(args));
+    return Partners.redeem(args, (offer) => App.machine.recordPart({ ...args, ...offer }));
   }
 
   static act(result, next) {
@@ -112,57 +138,78 @@ export class App {
     const m = App.machine; const { fault, currentStep: step } = m;
     for (const tab of $("#machines").children) if (tab.dataset.id) tab.setAttribute("aria-pressed", String(!Library.job && tab.dataset.id === m.kit.id));
     $("#faults").hidden = Boolean(Library.job); $(".facts").hidden = Boolean(Library.job || m.kit.guide?.approvedBy);
+    FleetView.draw(App);
     if (Library.job) { App.renderJob(); return; }
     $("#status").textContent = m.asking ? "Not checked yet" : m.inService ? "Back in use" : fault ? "Out of use" : m.checked ? "Check passed" : "Not measured yet";
     $("#status").dataset.state = fault ? "bad" : "good";
     for (const button of $("#examples").children) button.setAttribute("aria-pressed", String(button.dataset.id === m.faultId));
-    $("#rule").textContent = m.asking ? "Choose what the machine does. Puffy then follows the manual's own list of causes." : fault ? fault.rule : m.kit.healthy;
-    App.renderReadings();
+    $("#rule").textContent = m.asking && m.kit !== OXYGEN ? "Choose what the machine does. Puffy then follows the manual's own list of causes." : m.asking || m.unmeasured ? "Fixed rules compare the readings with the limits of a real service manual. The AI only explains what they find." : fault ? fault.rule : m.kit.healthy;
+    App.renderReadings(); $("#unit").hidden = m.unit === m.kit.unit || Boolean(Library.job); $("#unit").textContent = `You are at ${m.unit}.`; document.body.classList.toggle("working", m.step >= 0);
     const now = $("#now"); now.replaceChildren();
     const title = (text) => { const h = el("h1", { id: "now-title", tabIndex: -1, textContent: text }); now.append(h); return h; };
     const say = (text, className = "") => now.append(el("p", { textContent: text, className }));
     const button = (text, onclick, className = "main") => { const b = el("button", { type: "button", textContent: text, onclick, className }); now.append(b); return b; };
     if (m.asking) {
       title(m.kit.ask);
-      say("Choose what you see. Puffy shows the part and gives one check at a time.");
-      now.append(el("div", { className: "row" }, ...Object.entries(m.kit.scenarios).map(([id, { label }]) => el("button", { type: "button", className: "plain", textContent: label, onclick: () => App.show(id) }))));
+      say(m.kit === OXYGEN ? "Puffy helps hospital technicians repair this oxygen machine. Choose what you see, and it finds the likely cause and guides you one step at a time." : "Choose what you see. Puffy shows the part and gives one check at a time.");
+      now.append(el("div", { className: "row" }, ...Object.entries(m.kit.scenarios).filter(([, s]) => !s.alarm).map(([id, { see, label }]) => el("button", { type: "button", className: "plain", textContent: see ?? label, onclick: () => App.show(id) })),
+        ...(m.kit === OXYGEN ? [el("button", { type: "button", className: "plain", textContent: "An alarm sounds, or I am not sure", onclick: () => App.act(m.measureFirst()) })] : [])));
     } else if (m.unmeasured) {
-      title("Nothing looks wrong.");
-      say("Measure the machine before anyone uses it.");
+      const alarm = m.reading.seen === "alarm"; title(alarm ? "Which alarm is it?" : "Nothing looks wrong.");
+      if (alarm) say("If a patient is on it, move them to another oxygen source first.", "notice");
+      if (alarm) {
+        now.append(el("div", { className: "row" }, ...[["no-power", "No lights, and a short beep now and then"], ["low-oxygen", "A yellow light that stays on"], ["red-alarm", "A red light, and the alarm does not stop"]].map(([id, text]) => el("button", { type: "button", className: "plain", textContent: text, onclick: () => App.show(id) }))));
+        say("None of these? Measure the machine. Without a test tool, keep a \"do not use\" tag on it until you can borrow one.");
+      } else say("Measure the machine before anyone uses it.");
       App.renderCheck(now, say);
     } else if (!fault) {
       title(m.inService ? "The machine is back in use." : "The machine works again.");
       say(m.inService ? "The repair is finished and the unit is marked as in use." : "All readings are back in range. Put it back in use when you are happy with the repair.");
       if (!m.inService) button("Put back in use", () => App.confirmReturn());
-      else { App.renderRecord(now); button("Print the record", () => window.print()); button("Try another fault", () => m.kit === OXYGEN ? App.show("broken-knob") : App.use(m.kit.id), "plain"); }
+      else { App.renderRecord(now); button("Print the record", () => window.print()); App.copyButton(button); button("Check another problem", () => App.use(m.kit.id, true, m.unit), "plain"); }
     } else if (m.step < 0) {
       title(fault.headline);
-      if (m.job.checks.length) say("The check after the repair failed, so the machine stays out of use.", "notice");
+      if (m.job.checks.length) say(m.job.tried.length || m.job.found.length ? "The check after the repair failed, so the machine stays out of use." : "A reading is out of range, so the machine stays out of use.", "notice");
       say(fault.why);
-      button(fault.engineer ? "See what to do" : "Start the repair", () => App.act(m.startRepair(), () => { App.looking = !m.kit.guide; }));
+      button(fault.engineer ? "See what to do" : "Start the repair", () => App.act(m.startRepair(), () => { App.looking = !m.kit.guide && Boolean(m.fault?.shows); }));
     } else {
-      say(step.count ?? `Step ${m.step + 1} of ${fault.steps.length}`, "count");
+      say(step.count ?? `Step ${m.count.number} of ${m.count.of}`, "count");
       title(step.text).classList.add("step");
       if (step.notes) now.append(el("ul", { className: "notes", "aria-label": "The manual also says" }, ...step.notes.map((n) => el("li", { textContent: `${n.text} (page ${n.page})` }))));
       if (step.id === "test-tool") say("The machine can only go back in use after someone measures it. Without a tool you can still do the repair.");
-      if (step.cite && m.kit.guide.approvedBy) say(step.cite, "rule");
+      if (step.cite && (!m.kit.guide || m.kit.guide.approvedBy)) say(step.cite, "rule");
       if (step.kind === "do") button("Done", () => App.act(App.completeStep(step.id)));
       if (step.kind === "look") now.append(el("div", { className: "row" }, ...Object.entries(step.answers).map(([answer, { label }]) => el("button", { type: "button", className: "plain", textContent: label, onclick: () => App.act(App.completeStep(step.id, answer)) }))));
-      if (step.kind === "stop" && m.job.found.length) { say("Give them this, so they do not start again."); App.renderRecord(now); button("Print for them", () => window.print(), "plain"); }
+      if (step.kind === "stop" && m.job.found.length) { say("Give them this, so they do not start again."); App.renderRecord(now); button("Print for them", () => window.print(), "plain"); App.copyButton(button); }
       if (m.untested) {
         say("The repair is done, but nobody has measured it. Keep the \"do not use\" tag on until you can borrow a working tool.");
         button("I have a tool now", () => App.act(m.toolFound())); App.renderRecord(now);
       } else if (step.kind === "test") App.renderCheck(now, say);
       if (step.kind === "part") App.renderPart(now, say, button);
     }
-    if (fault && !App.no3d && (!m.kit.guide || m.kit.guide.parts.some((p) => p.place === "inside"))) {
-      const look = el("button", { type: "button", id: "look", className: "link", textContent: App.isOpen() ? "See outside" : "Look inside", onclick: () => App.look(!App.looking) });
+    if (fault || (!m.inService && (m.checked || m.reading.seen === "alarm"))) {
+      const look = fault && !App.no3d && (!m.kit.guide || m.kit.guide.parts.some((p) => p.place === "inside")) ? [el("button", { type: "button", id: "look", className: "link", textContent: App.isOpen() ? "See outside" : "Look inside", onclick: () => App.look(!App.looking) })] : [];
+      const again = el("button", { type: "button", className: "link", textContent: "Start again", onclick: () => App.startAgain() });
       const main = now.querySelector(":scope > .main"); const row = el("div", { className: "actions" });
       if (main) { main.replaceWith(row); row.append(main); } else now.append(row);
-      row.append(look);
+      row.append(...look, again);
     }
     if (App.notice) now.querySelector("#now-title").after(el("p", { className: "notice", role: "alert", textContent: App.notice }));
     App.renderScene();
+  }
+
+  /** Back to the first question. A repair that has begun stays in the records. */
+  static async startAgain() {
+    if (await App.leave("Start again?", "Start again")) App.use(App.machine.kit.id, true, App.machine.unit);
+  }
+  /** Ask before a repair that has begun is dropped. */
+  static async leave(question, yes) {
+    const m = App.machine; const begun = !m.inService && (m.step >= 0 || m.job.checks.length > 0);
+    return !begun || App.dialog(question, [el("p", { textContent: "This repair stops here and stays in the saved repairs. The machine stays out of use until someone measures it." })], yes, "Go on with it");
+  }
+  /** The record as plain text, to send to a colleague. */
+  static copyButton(button) {
+    const b = button("Copy it as text", async () => { try { await navigator.clipboard.writeText(recordText(recordOf(App.machine))); b.textContent = "Copied"; } catch { b.textContent = "This browser does not allow it"; } }, "plain");
   }
 
   /** A manual is being turned into a guide. */
@@ -194,12 +241,13 @@ export class App {
     const inputs = Object.fromEntries(specs.map(([key]) => [key, el("input", { type: "number", step: "any", inputMode: "decimal", required: true, name: key })]));
     const name = el("input", { type: "text", name: "technician", maxLength: 80, autocomplete: "name", required: true });
     const knob = Object.fromEntries([["yes", "Yes"], ["no", "No, it slips"]].map(([value, label]) => [value, { label, input: el("input", { type: "radio", name: "knob", value }) }]));
-    const fill = (values) => { for (const [key] of specs) inputs[key].value = values[key]; knob.yes.input.checked = true; name.value ||= "Demo Technician"; };
+    let demoFilled = false; // a record must say when nobody really measured
+    const fill = (values) => { demoFilled = true; for (const [key] of specs) inputs[key].value = values[key]; knob.yes.input.checked = true; name.value ||= "Demo Technician"; };
     const demo = (text, values) => el("button", { type: "button", className: "plain", textContent: text, onclick: () => fill(values) });
-    now.append(el("form", { className: "check-form", noValidate: true, oninput: () => { now.querySelector(".form-error").hidden = true; }, onsubmit: (event) => {
+    now.append(el("form", { className: "check-form", noValidate: true, oninput: (event) => { now.querySelector(".form-error").hidden = true; if (event.target !== name) demoFilled = false; }, onsubmit: (event) => {
       event.preventDefault();
       const number = (key) => inputs[key].value.trim() === "" ? NaN : Number(inputs[key].value);
-      const result = m.submitCheck({ name: name.value, ...Object.fromEntries(specs.map(([key]) => [key, number(key)])), ...(m.kit.asksKnob && { knobHolds: knob.yes.input.checked ? true : knob.no.input.checked ? false : undefined }) });
+      const result = m.submitCheck({ name: name.value, demo: demoFilled, ...Object.fromEntries(specs.map(([key]) => [key, number(key)])), ...(m.kit.asksKnob && { knobHolds: knob.yes.input.checked ? true : knob.no.input.checked ? false : undefined }) });
       if (result.ok) { App.looking = false; App.forget(); App.act(result); return; }
       const alert = now.querySelector(".form-error"); alert.textContent = result.reason; alert.hidden = false; // keep what was typed
     } },
@@ -208,14 +256,13 @@ export class App {
     el("label", {}, "Measured by", name),
     el("p", { className: "notice form-error", role: "alert", hidden: true }),
     el("div", { className: "row" }, el("button", { type: "submit", className: "main", textContent: "Check the readings" })),
-    ...(m.kit.demos.length ? [el("p", { className: "rule", textContent: "No machine in front of you? Fill in demo readings:" }),
+    ...(m.kit.demos.length && m.unit === m.kit.unit ? [ // never on one of the hospital's own machines
+     el("p", { className: "rule", textContent: "No machine in front of you? Fill in demo readings:" }),
       el("div", { className: "row demo-row" }, ...m.kit.demos.map(([text, values]) => demo(text, values)))] : [])));
   }
 
   static renderRecord(now) {
-    const { job, kit } = App.machine; const last = job.checks.at(-1); const { line } = kit;
-    const rows = [["Unit", kit.unit === kit.name ? kit.name : `${kit.unit}, ${kit.name.toLowerCase()}`], ["Fault", [job.fault ?? "None found", App.machine.fault?.name].filter((n, i, all) => n && all.indexOf(n) === i).join(", then: ")], ["Before", line(job.before)], ["Part", job.part ?? "None"], ...(job.found.length ? [["Checked", job.found.map((t) => t.replace(/\.$/, "")).join(". ")]] : []), ...(last ? [["Last measured", line(last)], ["Failed checks", String(job.checks.filter((c) => !c.passed).length)], ["Measured by", last.name]] : []), ["Date", new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })]];
-    now.append(el("dl", { className: "record", "aria-label": "Repair record" }, ...rows.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })])));
+    now.append(recordView(recordOf(App.machine)));
   }
 
   static renderPart(now, say, button) {
@@ -224,13 +271,13 @@ export class App {
     if (m.part) {
       say(`Requested from ${m.part.source}. Reference ${m.part.reference}.`);
       button("The part has arrived", () => App.act(m.partArrived()));
-      say("This is a demo, so you can skip the wait.", "rule"); return;
+      if (m.part.ready) say(`${m.part.ready === "today" ? "Ready today" : `Ready in ${m.part.ready}`}. ${m.part.total}. ${m.part.terms}`); say("This is a demo, so you can skip the wait.", "rule"); return;
     }
     if (!App.offers || App.offersFor !== partId) {
       say(PARTS[partId].airPath ? `This part touches ${PARTS[partId].touches}, so only the manufacturer or another hospital may supply it.` : "This part does not touch the patient's air, so a workshop may make it.");
-      button("Find this part", () => App.find(partId)); return;
+      button("Find this part", () => App.find(partId)); button("I already have a new one", () => App.act(m.ownPart()), "plain"); return;
     }
-    now.append(...App.talkWith(partId, App.offers, App.waiting, (partner, answer) => !answer.ok ? [] : App.pending === partner.name
+    now.append(...App.talkWith(partId, App.offers, App.waiting, (partner, answer) => answer.silent ? [el("button", { type: "button", textContent: "Try again", disabled: App.waiting.length > 0, onclick: () => App.askAgain(partId, partner) })] : !answer.ok ? [] : App.pending === partner.name
       ? [el("div", { className: "row" }, el("button", { type: "button", textContent: "Show the window", onclick: () => Partners.window?.focus() }), el("button", { type: "button", className: "link", textContent: "Close it and cancel", onclick: () => Partners.window?.close() }))]
       : [el("button", { type: "button", textContent: `Request from ${partner.name}`, disabled: App.pending !== null, onclick: () => App.requestFrom(partner, partId) })]));
     if (!App.waiting.length && !App.pending) button("Ask again", () => App.find(partId), "plain");
@@ -279,39 +326,48 @@ export class App {
     return current() ? "answered" : "stale";
   }
 
+  /** One site did not answer. The visitor already agreed to ask it. */
+  static async askAgain(partId, partner) {
+    const { round } = App; App.offers = App.offers.filter((o) => o.partner !== partner); App.waiting = [...App.waiting, partner.id]; App.render();
+    await Partners.ask([partner.id], partId, (result) => { if (App.round !== round) return; App.offers = Partners.rank([...App.offers, result]); App.waiting = App.waiting.filter((id) => id !== partner.id); App.render(); $("#now .offers")?.focus({ preventScroll: true }); });
+  }
+
   /** The conversation with the other sites: what Puffy asked, who is still answering and what each one said. */
   static talkWith(partId, answers, waiting, extra = () => []) {
     const list = el("ul", { className: "offers", tabIndex: -1, "aria-label": "Answers from partner sites" }, ...answers.map(({ partner, answer }) => {
       const item = el("li", {}, el("strong", { textContent: partner.name }));
       const said = answer.refused && Partners.lies.get(partner.id);
       if (said) { item.className = "refused"; item.append(el("q", { textContent: said })); }
-      item.append(el("span", { textContent: answer.ok ? `Ready ${answer.ready === "today" ? "today" : `in ${answer.ready}`}. ${answer.total}. ${answer.terms}` : answer.reason }), ...extra(partner, answer));
+      const why = !answer.ok && !answer.refused && Partners.words.get(partner.id); if (why) item.append(el("span", { className: "own", textContent: `"${why}"` }));
+      if (answer.suggests) item.append(el("span", { textContent: `It points to ${answer.suggests.join(" or ")}${answers.some((o) => answer.suggests.includes(o.partner.name) && o.answer.ok) ? ", and Puffy asked there too" : ""}.` }));
+      if (!why) item.append(el("span", { textContent: answer.ok ? `Ready ${answer.ready === "today" ? "today" : `in ${answer.ready}`}. ${answer.total}. ${answer.terms}` : answer.reason }), ...extra(partner, answer));
       return item;
     }));
     const names = Partners.ALL.filter((p) => waiting.includes(p.id)).map((p) => p.name);
     return [el("p", { className: "asked" }, el("strong", { textContent: "Puffy asked" }), ` "Can you supply 1 ${PARTS[partId].name.toLowerCase()}?"`), ...(answers.length ? [list] : []),
       ...(names.length ? [el("p", { className: "rule", textContent: `Waiting for ${names.join(" and ")}…` })] : []),
-      el("p", { className: "rule", textContent: "No AI used. Puffy's own code asked, and checked every answer." })];
+      el("p", { className: "rule", textContent: "No AI used. Puffy's page asked each site's own page, live, and checked every answer. The site counts its stock again in its own window when you request." })];
   }
 
   static async requestFrom(partner, partId) {
     if (App.pending) return;
-    App.pending = partner.name;
+    const { id: job } = App.machine.job; App.pending = partner.name; History.pending.set({ job: App.machine.job.id, partner: partner.name }); // so a reload does not lose it
     App.notice = `Finish the request in the ${partner.name} window.`; App.render(); $("#now-title").focus({ preventScroll: true });
     let answer;
     try { answer = await Partners.request(partner, partId); }
     catch { answer = { ok: false, reason: `The ${partner.name} window was blocked or closed before the request was finished. If you had already confirmed it there, check with them first.` }; }
-    App.pending = null; Partners.window = null;
+    App.pending = null; Partners.window = null; History.pending.set(null); App.sync(); // another tab may have moved the job meanwhile
     if (!answer?.ok) { App.notice = typeof answer?.reason === "string" ? answer.reason.slice(0, 300) : "The partner gave no answer Puffy can read."; App.render(); $("#now-title").focus(); return; }
-    App.act(App.recordPart({ partId, source: partner.name, reference: answer.reference }), () => App.forget());
+    if (App.machine.job.id === job) App.act(App.recordPart({ partId, source: partner.name, reference: answer.reference }), () => App.forget()); // never onto another repair
     // The partner did confirm, so never lose the reference when this page can no longer use it.
     if (App.machine.part?.reference !== answer.reference) { App.notice = `${partner.name} confirmed reference ${String(answer.reference).slice(0, 12)}, but Puffy could not add it to this job. Contact them to cancel it.`; App.render(); }
   }
 
   static async confirmReturn() {
     const version = App.machine.version;
-    const agreed = await App.dialog("Put the machine back in use?", [el("p", { textContent: "Staff will see this unit as ready for patients. Only a technician who checked the repair should do this." })], "Put back in use", "Keep out of use");
-    if (agreed) App.act(App.machine.returnToUse(version));
+    const by = el("input", { type: "text", maxLength: 80, autocomplete: "name", value: App.machine.job.checks.at(-1)?.name ?? "" });
+    const agreed = await App.dialog("Put the machine back in use?", [el("p", { textContent: "Staff will see this unit as ready for patients. Only a technician who checked the repair should do this." }), el("label", { className: "file" }, "Your name, for the record", by)], "Put back in use", "Keep out of use");
+    if (agreed) App.act(App.machine.returnToUse(version, by.value));
   }
 
   static isOpen() { return Boolean(App.machine.fault) && App.looking; }
@@ -321,10 +377,11 @@ export class App {
     const { guide } = m.kit; const step = m.currentStep; const drafted = Library.job && Library.job.draft;
     const focus = Library.job || mended ? null : (guide && step ? step.shows : m.fault?.shows) ?? null;
     App.labelText = !focus ? "" : guide ? guide.parts.find((p) => p.id === focus)?.name ?? "" : m.fault.label ?? m.fault.name;
-    App.scene?.use(drafted ? Library.job.draft : guide ?? null);
+    App.scene?.sign(m.unit); App.scene?.use(drafted ? Library.job.draft : guide ?? null);
     if (Library.job) { App.scene?.set({ mood: Library.job.phase === "failed" ? "sick" : Library.job.phase === "ready" ? "happy" : "busy", open: Boolean(drafted) && Library.job.phase === "ready", focus: null }); $("#part-label").textContent = ""; return; }
     $("#part-label").textContent = App.labelText;
-    App.scene?.set({ flow: m.reading.flow, power: m.reading.power, broken: Boolean(m.fault), mood: !m.fault ? "happy" : m.step >= 0 || App.talking ? "busy" : "sick", open: App.isOpen(), focus });
+    const unsure = m.asking || m.reading.seen === "alarm"; // nobody knows yet what is wrong
+    App.scene?.set({ flow: m.reading.flow, power: m.reading.power, broken: Boolean(m.fault) || m.reading.seen === "alarm", mood: m.asking ? "happy" : unsure ? "sick" : !m.fault ? "happy" : m.step >= 0 || App.talking ? "busy" : "sick", open: App.isOpen(), focus });
   }
   static placeLabel(at) {
     const label = $("#part-label"); label.hidden = !at || !App.labelText;
@@ -337,7 +394,8 @@ export class App {
   }
 
   static renderReadings() {
-    const { reading: r, kit } = App.machine; const rows = Library.job ? [] : kit.rows(r); $("#readings").hidden = !rows.length;
+    const { reading: r, kit } = App.machine; const rows = Library.job || App.machine.asking || r.seen || App.machine.borrowed ? [] : kit.rows(r); $("#readings").hidden = !rows.length;
+    $("#readings-note").hidden = !rows.length || kit !== OXYGEN || Boolean(App.machine.job.measured || r.measured) || rows.every((x) => x.unknown);
     $("#readings").replaceChildren(...rows.map(({ name, value, bad, normal, but, unknown }) => el("div", { className: bad ? "bad" : "" },
       el("dt", { textContent: name }), el("dd", {}, el("b", { textContent: unknown ? "Not measured" : value }), el("span", { textContent: unknown ? `should be ${normal}` : !bad ? normal ? `normal, ${normal}` : "normal" : but ? `but ${but}` : `should be ${normal}` })))));
     if (kit !== OXYGEN) return;

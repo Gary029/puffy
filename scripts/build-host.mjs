@@ -11,7 +11,7 @@ for (const id of ["puffy", "maker", "hospital", "workshop"]) {
   const value = origins[id];
   if (!value) { problems.push(`${id}: no address yet`); continue; }
   const url = URL.canParse(value) ? new URL(value) : null;
-  if (!url || url.protocol !== "https:" || url.origin !== value) problems.push(`${id}: "${value}" must look like https://name.pages.dev, with nothing after it`);
+  if (!url || url.protocol !== "https:" || url.origin !== value) problems.push(`${id}: "${value}" must look like https://name.web.app, with nothing after it`);
   else if (/\..+\.pages\.dev$/.test(url.hostname)) problems.push(`${id}: ${value} is a preview address. Use the main one, name.pages.dev`);
 }
 const used = Object.values(origins).filter(Boolean);

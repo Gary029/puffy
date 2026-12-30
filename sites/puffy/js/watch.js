@@ -17,6 +17,7 @@ const LEAST = 10; // days of readings needed before Puffy says anything
  */
 export function follow(values, limit) {
   const days = values.map((v, day) => [day, v]).filter(([, v]) => Number.isFinite(v)); const n = days.length;
+  const last = days.at(-1)?.[1]; if (last < limit) return { trend: "below the limit", now: last, days: 0 }; // one low last reading is enough: nobody knows yet that it was a mistake
   if (n < LEAST) return { trend: "too few readings", now: days.at(-1)?.[1] ?? null };
   let score = 0; const slopes = []; const ties = new Map();
   for (let i = 0; i < n; i += 1) {
@@ -37,25 +38,31 @@ const noise = (seed, day) => { const x = Math.sin(seed * 91.7 + day * 12.9898) *
 const log = (seed, start, perDay, shake, odd = {}) => Array.from({ length: 30 }, (_, day) => odd[day] !== undefined ? odd[day] : Math.round((start + perDay * day + noise(seed, day) * shake) * 10) / 10);
 const steady = { pressure: [35, 0, 0.7], purity: [93.6, 0, 0.6] };
 
-/** Made-up daily readings of the hospital's other machines. */
+/** Made-up daily readings of the hospital's other machines. checked: days since the last regular check. */
 export const FLEET = [
-  { unit: "OC-02", log: { pressure: log(1, 36.6, -0.145, 0.6), purity: log(2, ...steady.purity) } },
-  { unit: "OC-07", log: { pressure: log(3, ...steady.pressure), purity: log(4, 94.4, -0.2, 0.6, { 12: null, 13: null }) } },
-  { unit: "OC-05", log: { pressure: log(5, ...steady.pressure, { 21: 24 }), purity: log(6, ...steady.purity) } }, // one odd day, no trend
-  { unit: "OC-09", log: { pressure: log(7, ...steady.pressure), purity: log(8, ...steady.purity) } },
+  { unit: "OC-02", checked: 95, log: { pressure: log(1, 36.6, -0.145, 0.6), purity: log(2, ...steady.purity) } },
+  { unit: "OC-07", checked: 40, log: { pressure: log(3, ...steady.pressure), purity: log(4, 94.4, -0.2, 0.6, { 12: null, 13: null }) } },
+  { unit: "OC-05", checked: 120, log: { pressure: log(5, ...steady.pressure, { 21: 24 }), purity: log(6, ...steady.purity) } }, // one odd day, no trend
+  { unit: "OC-09", checked: 186, log: { pressure: log(7, ...steady.pressure), purity: log(8, ...steady.purity) } },
 ];
 const READINGS = {
   pressure: { name: "Pressure", unit: "kPa", limit: LIMITS.pressureLow, first: "Look at the inlet filter first. A dirty one makes the pressure drop." },
   purity: { name: "Oxygen", unit: "%", limit: LIMITS.purityLow, first: "Wash the cabinet filter and look at the inlet filter first." },
 };
 
+/** How a day in the log is named: by its date when the file has one. */
+const dayName = (row, ago) => row.end ? `on ${new Date(row.end - ago * 86400000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`;
+/** A low reading that did not last. It is no trend, but a technician should know about it. */
+const oddOne = (values, limit) => { const day = values.findLastIndex((v) => Number.isFinite(v) && v < limit); return day < 0 ? null : { value: values[day], daysAgo: values.length - 1 - day }; };
 /** Every machine, soonest trouble first. */
 export function watch(fleet = FLEET) {
-  const rows = fleet.map(({ unit, log: logs }) => {
-    const seen = Object.entries(READINGS).filter(([key]) => logs[key]).map(([key, r]) => ({ unit, reading: r.name, measuredIn: r.unit, limit: r.limit, first: r.first, values: logs[key], ...follow(logs[key], r.limit) }));
-    return seen.sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9))[0];
+  const rows = fleet.map(({ unit, log: logs, ...more }) => {
+    const seen = Object.entries(READINGS).filter(([key]) => logs[key]).map(([key, r]) => ({ unit, reading: r.name, measuredIn: r.unit, limit: r.limit, first: r.first, values: logs[key], ...follow(logs[key], r.limit), odd: oddOne(logs[key], r.limit) }));
+    // The soonest trouble, then a single low reading, then a reading that says something.
+    const place = (r) => (r.days ?? 1e6) + (r.odd ? 0 : 1e6) + (r.trend === "too few readings" ? 1e7 : 0); const low = seen.filter((r) => r.days === 0); const lastDay = Math.max(...seen.map((r) => r.values.findLastIndex(Number.isFinite)));
+    return { ...more, ...seen.sort((a, b) => place(a) - place(b))[0], low, lastAgo: seen[0].values.length - 1 - lastDay };
   });
   return rows.sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9));
 }
-const limitOf = (row) => `${row.limit}${row.measuredIn === "%" ? "" : " "}${row.measuredIn}`;
-export const warningOf = (row) => row.days === 0 ? `${row.reading} is already below ${limitOf(row)}.` : row.trend === "falling" ? `${row.reading} may fall below ${limitOf(row)} in about ${row.days} days.` : row.trend === "steady" ? "No warning." : "Too few readings to say.";
+const amount = (row, v) => `${v}${row.measuredIn === "%" ? "" : " "}${row.measuredIn}`; const limitOf = (row) => amount(row, row.limit);
+export const warningOf = (row) => row.days === 0 ? `${(row.low ?? [row]).map((r) => `${r.reading} is ${amount(r, r.now)}, below ${limitOf(r)}`).join(". ")}. Last reading ${dayName(row, row.lastAgo ?? 0)}.` : row.trend === "falling" ? `${row.reading} may fall below ${limitOf(row)} in about ${row.days} ${row.days === 1 ? "day" : "days"}${row.end ? `, counted from the last reading ${dayName(row, row.lastAgo ?? 0)}` : ""}.` : row.odd ? `One low reading of ${amount(row, row.odd.value)}, ${dayName(row, row.odd.daysAgo)}, ${row.trend === "steady" ? "but no trend. Check the gauge." : "and too few readings to see a trend."}` : row.trend === "steady" ? "The readings are in range." : "Too few readings to see a trend.";

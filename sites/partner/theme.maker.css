@@ -1,1 +1,14 @@
 :root { --page: #fbfbff; --band: #cfd8ff; --ink: #1b2150; --deep: #3340a8; --soft: #555c86; --line: #d6daf0; --alert: #b9321c; }
+/* A catalogue: one block for each series of machines, its parts side by side. "main" lets these rules win over the shared ones. */
+#side p { margin-bottom: 4px; font-weight: 700; } #side a { display: inline-flex; align-items: center; min-height: 44px; }
+.series { padding: 24px 0 32px; border-top: 2px solid var(--ink); } .series > h3 { margin-bottom: 16px; }
+.series .list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; }
+.series .part { display: flex; flex-direction: column; gap: 12px; } main .part > img { background: var(--band); aspect-ratio: 4 / 3; }
+main .part .number { font-size: 1.5rem; font-weight: 400; } main .part .act { flex-flow: column nowrap; align-items: flex-start; }
+main .part dl { padding: 12px 0; border-block: 2px solid var(--line); }
+/* The only part of its series lies on its side, so the row is full. */
+@media (min-width: 861px) {
+  .series .part:only-child { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: auto auto 1fr; column-gap: 24px; } .part:only-child > img { grid-row: 1 / 4; }
+  .part:only-child > :is(.words, dl, .act, .talk) { grid-column: 2 / 4; }
+}
+@media (max-width: 860px) { .series .list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); } }

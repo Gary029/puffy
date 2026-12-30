@@ -2,7 +2,7 @@
 // PUFFY_URL and CHROME_ARGS (split by |) point it at another copy; tests/hosting.mjs uses them.
 // Set CHROME to the browser's path if it is not in the usual place, SHOTS to save pictures.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,8 @@ const press = async (page, text) => {
 const title = (page) => page.$eval("#now-title", (n) => n.textContent);
 const shot = async (page, name) => { if (SHOTS) { await page.bringToFront(); await pause(1800); await page.screenshot({ path: `${SHOTS}/${name}.png` }); } };
 
-async function visit(width = 1440, height = 900) {
+/** Open Puffy and choose what the technician sees. `see` null stays on the first question. */
+async function visit(width = 1440, height = 900, see = "The air is weak") {
   const context = await browser.createBrowserContext(); const page = await context.newPage();
   await page.setViewport({ width, height });
   page.partnerHits = []; page.errors = [];
@@ -34,7 +35,7 @@ async function visit(width = 1440, height = 900) {
   page.on("pageerror", (e) => page.errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !/fda\.gov|Failed to load resource/.test(m.text())) page.errors.push(m.text()); });
   await page.goto(HOME, { waitUntil: "load" });
-  await page.waitForSelector("#stage canvas"); await page.waitForSelector("#now-title");
+  await page.waitForSelector("#stage canvas"); await page.waitForSelector("#now-title"); if (see) await press(page, see);
   return { context, page };
 }
 async function requestIn(context, page, name, confirm = true) {
@@ -57,7 +58,7 @@ async function scriptedModel(page, draft) {
   const asked = []; const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
   await page.setRequestInterception(true);
   page.on("request", (request) => {
-    if (new URL(request.url()).hostname !== "api.otari.ai") { request.continue(); return; }
+    if (new URL(request.url()).hostname !== "generativelanguage.googleapis.com") { request.continue(); return; }
     if (request.method() !== "POST") { request.respond({ status: request.method() === "OPTIONS" ? 204 : 404, headers }); return; }
     const { messages, tools = [] } = JSON.parse(request.postData()); const names = tools.map((t) => t.function.name); asked.push(names);
     const asker = messages.findLastIndex((m) => m.role === "user"); const spare = /spare/.test(JSON.stringify(messages[asker])); const done = messages.length - 1 - asker > 0 ? messages.slice(asker + 1).filter((m) => m.role === "tool").length : 0;
@@ -77,6 +78,46 @@ async function scriptedModel(page, draft) {
 }
 
 const stories = {
+  async "first question: nothing is claimed, an alarm is measured first, and a reload loses nothing"() {
+    const { page } = await visit(1440, 900, null); const ready = () => Promise.all([page.waitForSelector("#stage canvas"), page.waitForSelector("#questions button")]);
+    assert.equal(await title(page), "What do you see?"); assert.equal(await page.$eval("#status", (n) => n.textContent), "Not checked yet"); assert.match(await page.$eval("#now", (n) => n.textContent), /hospital technicians/); assert.equal(await page.$eval("#readings", (n) => n.innerText.trim()), "", "no reading is shown before anyone measured");
+    await press(page, "An alarm sounds, or I am not sure"); assert.equal(await title(page), "Which alarm is it?"); assert.match(await page.$eval("#now .notice", (n) => n.textContent), /another oxygen source/);
+    await press(page, "Air, but low oxygen"); await page.type('[name="technician"]', "Dewi Test"); await press(page, "Check the readings"); assert.equal(await title(page), "Air comes out, but not enough oxygen.");
+    await press(page, "Start the repair"); await press(page, "Done"); assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 2 of/);
+    await page.reload(); await ready(); assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 2 of/, "the repair goes on where it stopped"); assert.match(await page.$eval("#records-title", (n) => n.textContent), /: 1$/); assert.match(await page.$eval("#records-list", (n) => n.textContent), /Low oxygen.*Dewi Test.*Demo readings/i);
+    assert.match(await page.$eval("#fleet-list li", (n) => n.textContent), /OC-04.*Out of use.*Low oxygen. Step 2 of/); await shot(page, "50-fleet");
+    await press(page, "Start again"); await press(page, "Go on with it"); assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 2 of/); await press(page, "Start again"); await press(page, "Start again"); assert.equal(await title(page), "What do you see?");
+    await press(page, "Delete them"); await press(page, "Keep them"); assert.match(await page.$eval("#records-title", (n) => n.textContent), /: 1$/); await press(page, "Delete them"); await pause(520); await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent === "Delete them").click()); await pause(300); assert.match(await page.$eval("#records-title", (n) => n.textContent), /: 0$/);
+    await page.reload(); await ready(); assert.equal(await title(page), "What do you see?"); assert.deepEqual(page.errors, []);
+  },
+  async "all machines: a hospital's own readings take the place of the made-up ones"() {
+    const { page } = await visit(1440, 900, null); const units = () => page.$$eval("#fleet-list .who b", (n) => n.map((b) => b.textContent)); assert.deepEqual(await units(), ["OC-02", "OC-07", "OC-05", "OC-09", "OC-04", "SP-02"]);
+    const file = path.join(tmpdir(), `puffy-fleet-${process.pid}.csv`); const send = async (text) => { writeFileSync(file, text); await (await page.$("#fleet-file")).uploadFile(file); await press(page, "Use this file"); };
+    await press(page, "Use your own readings"); await send("hello"); assert.match(await page.$eval("dialog[open] .notice", (n) => n.textContent), /no readings/);
+    const rows = Array.from({ length: 30 }, (_, i) => `<b>W-1</b>,2026-12-${String(i + 1).padStart(2, "0")},${(36 - i * 0.15).toFixed(2)},93`); await send(["machine,date,pressure,oxygen", ...rows, "W-2,someday,1,1"].join("\n")); rmSync(file);
+    await page.waitForFunction(() => /1 row was left out/.test(document.querySelector("#fleet-about").textContent), { timeout: 5000, polling: 100 }); assert.deepEqual((await units())[0], "<b>W-1</b>", "a name from a file is only text"); assert.match(await page.$eval("#fleet-about", (n) => n.textContent), /your own file/);
+    await page.reload(); await page.waitForSelector("#questions button"); assert.equal((await units()).length, 1, "no demo machines in the hospital's own list"); await press(page, "Back to the demo readings"); assert.equal((await units()).length, 6);
+    await page.evaluate(() => document.querySelector('[aria-label="Check or repair SP-02"]').click()); await pause(700); assert.match(await title(page), /^What does the /); assert.deepEqual(page.errors, []);
+  },
+  async "a hospital's own 40 machines: a low one is flagged, repaired and recorded under its own name"() {
+    const { page } = await visit(390, 844, null); const ready = () => Promise.all([page.waitForSelector("#stage canvas"), page.waitForSelector("#questions button")]); const file = path.join(tmpdir(), `puffy-own-${process.pid}.csv`); const day = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10); const rows = Array.from({ length: 40 }, (_, i) => `ICU-${String(i + 1).padStart(3, "0")},${day},${i === 30 ? 22 : 35},94,${day}`);
+    await press(page, "Use your own readings"); writeFileSync(file, `machine,date,pressure,oxygen,last service\n${rows.join("\n")}`); await (await page.$("#fleet-file")).uploadFile(file); await press(page, "Use this file"); await page.waitForFunction(() => /^40 machines. 1 needs work/.test(document.querySelector("#fleet-about").textContent), { timeout: 5000, polling: 100 });
+    assert.equal(await page.$$eval("#fleet-list li", (n) => n.length), 8, "a long list stays short on a phone"); assert.match(await page.$eval("#fleet-list li", (n) => n.textContent), /ICU-031.*Pressure is 22 kPa, below 31 kPa/); await shot(page, "54-own-fleet");
+    await press(page, "What breaks next?"); assert.match(await page.$eval("#quick li", (n) => n.textContent), /ICU-031.*22 kPa/, "the chat and the list agree");
+    await page.type("#fleet-find", "031"); assert.equal(await page.$$eval("#fleet-list li", (n) => n.length), 1); await pause(520); await page.evaluate(() => document.querySelector("#fleet-list button").click()); await pause(700);
+    assert.equal(await page.$eval("#unit", (n) => n.textContent), "You are at ICU-031."); await press(page, "The air is weak"); assert.equal(await page.$eval("#readings", (n) => n.hidden), true, "no example numbers on a real machine"); await shot(page, "55-own-machine");
+    await press(page, "Start the repair"); await press(page, "Done"); await page.reload(); await ready(); assert.equal(await page.$eval("#unit", (n) => n.textContent), "You are at ICU-031."); assert.match(await page.$eval("#records-list summary", (n) => n.textContent), /ICU-031, blocked inlet filter/);
+    await press(page, "Oxygen machine"); assert.equal(await page.$eval("#unit", (n) => n.hidden), true); assert.match(await page.$eval("#fleet-list li", (n) => n.textContent), /ICU-031.*Out of use/); assert.deepEqual(page.errors, []);
+  },
+  async "a red light: the machine stopped itself, and its numbers stay unknown"() {
+    const { page } = await visit(390, 844, "An alarm sounds, or I am not sure"); await press(page, "A red light, and the alarm does not stop"); assert.equal(await title(page), "The machine stopped itself."); assert.match(await page.$eval("#readings", (n) => n.innerText), /Not measured/); assert.equal(await page.$eval("#readings-note", (n) => n.hidden), true);
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "No, or not sure"); await press(page, "Done"); assert.match(await page.$eval("#now", (n) => n.textContent), /page 24 of a real service manual/); assert.ok(await page.$eval("#now-title", (n) => n.getBoundingClientRect().top < innerHeight / 2), "on a phone the step stands in the upper half");
+    await press(page, "Done"); await press(page, "It looks clean"); await press(page, "Yes, it comes back"); await press(page, "Done"); assert.match(await page.$eval(".record", (n) => n.textContent), /BeforeNot measured.*comes back with good filters/); await press(page, "Copy it as text"); assert.deepEqual(page.errors, []);
+  },
+  async "no power: socket, cord and reset button, and the case stays closed"() {
+    const { page } = await visit(1440, 900, "It does not turn on"); await press(page, "Start the repair"); assert.equal(await page.$eval("#look", (n) => n.textContent), "Look inside", "the case stays closed"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "No damage"); await press(page, "Yes, it lights"); await press(page, "The button pops out again"); assert.match(await title(page), /unplug it now/); await press(page, "Done");
+    assert.match(await title(page), /someone trained to open this model/); assert.match(await page.$eval(".record", (n) => n.textContent), /wall socket works.*pops out again/); assert.deepEqual(page.errors, []);
+  },
   async "browser agent: WebMCP reads and starts, but only a person ticks off a step"() {
     const { context, page } = await visit();
     if (!await page.evaluate(() => Boolean(globalThis.toolManager ?? document.modelContext))) { console.log("SKIP this Chrome has no WebMCP"); await context.close(); return; }
@@ -87,11 +128,13 @@ const stories = {
     const state = await call("get_machine_state"); assert.equal(state.fault.id, "blocked-filter");
     assert.equal((await call("return_to_use", { expectedVersion: state.version })).ok, false, "a broken machine stays out of use");
     assert.match((await call("show_inside", { open: true, extra: 1 })).reason, /extra/, "input the action does not know is refused");
-    assert.equal((await call("start_repair")).ok, true); await page.waitForFunction(() => /Step 1 of/.test(document.querySelector("#now").textContent));
+    const refused = call("start_repair"); await press(page, "Not now"); assert.equal((await refused).ok, false); assert.equal(await page.$("#now .count"), null, "an agent cannot start a repair alone");
+    const begun = call("start_repair"); await page.waitForSelector(".assistant-review"); await press(page, "Start the repair"); assert.equal((await begun).ok, true); await page.waitForFunction(() => /Step 1 of/.test(document.querySelector("#now").textContent));
     assert.match(await page.$eval("#browser-agent", (n) => n.textContent), /Start the repair/); await shot(page, "23-webmcp");
     const no = call("complete_step", { stepId: "make-safe" }); await press(page, "Not yet"); assert.match((await no).reason, /said no/);
     assert.match(await page.$eval("#now", (n) => n.textContent), /Step 1 of/, "a no changes nothing");
-    const quick = call("complete_step", { stepId: "make-safe" }); await page.waitForSelector(".assistant-review"); await page.evaluate(() => document.querySelector(".assistant-review button:not(.assistant-decline)").click()); await pause(100);
+    await page.evaluate(() => { window.early = 0; new MutationObserver((_, o) => { const yes = document.querySelector(".assistant-review[open] button:not(.assistant-decline)"); if (yes) { o.disconnect(); yes.click(); window.early += 1; } }).observe(document.body, { childList: true, subtree: true, attributes: true }); }); // clicks in the same moment the window opens, however slow the computer is
+    const quick = call("complete_step", { stepId: "make-safe" }); await page.waitForFunction(() => window.early === 1, { timeout: 8000, polling: 50 }); await pause(100);
     assert.ok(await page.$(".assistant-review"), "a click in the first moment confirms nothing"); await press(page, "Not yet"); assert.equal((await quick).ok, false);
     const yes = call("complete_step", { stepId: "make-safe" }); await press(page, "Yes, it is done"); assert.equal((await yes).ok, true);
     assert.match(await page.$eval("#now", (n) => n.textContent), /Step 2 of/); assert.deepEqual(page.partnerHits, []); assert.deepEqual(page.errors, []); await context.close();
@@ -99,7 +142,7 @@ const stories = {
   async "blocked filter: decline, ask, borrow, repair, back in use"() {
     const { context, page } = await visit();
     assert.equal(await title(page), "The filter looks blocked."); await shot(page, "1-sick");
-    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await shot(page, "2-open"); await press(page, "It is dirty");
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await shot(page, "2-open"); await press(page, "No cord was used"); await press(page, "It is dirty");
     await press(page, "Find this part"); await shot(page, "3-consent"); await press(page, "Not now");
     await pause(500); assert.deepEqual(page.partnerHits, [], "declining must contact nobody");
     await press(page, "Find this part"); await press(page, "Ask them");
@@ -116,7 +159,7 @@ const stories = {
     assert.equal(await title(page), "The machine works again."); await shot(page, "5-happy");
     await press(page, "Put back in use"); await press(page, "Put back in use");
     await page.waitForFunction(() => document.querySelector("#status").textContent === "Back in use", { timeout: 12000, polling: 100 });
-    assert.match(await page.$eval(".record", (n) => n.textContent), /Inlet filter from Melati Hospital.*Dewi Test/); await shot(page, "10-record");
+    assert.match(await page.$eval(".record", (n) => n.textContent), /Inlet filter OC-1010 from Melati Hospital, reference MH-.*Part terms.*30 days.*Dewi Test.*Demo readings/); await shot(page, "10-record");
     assert.deepEqual(page.errors, []);
   },
   async "broken knob: the workshop makes it, and a cancelled window requests nothing"() {
@@ -146,12 +189,12 @@ const stories = {
     await page.click(".more summary"); await pause(300);
     assert.equal(await page.$eval(".view", (n) => n.clientHeight), height, "the 3D view keeps its size");
     // An order confirmed after the job changed must not lose its reference.
-    await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty"); await press(page, "Find this part"); await press(page, "Ask them");
+    await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "No cord was used"); await press(page, "It is dirty"); await press(page, "Find this part"); await press(page, "Ask them");
     await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
     const opened = new Promise((resolve) => context.once("targetcreated", resolve));
     await press(page, "Request from Melati Hospital"); const window = await (await opened).page(); await window.waitForSelector("#name");
     assert.equal(await page.$$eval(".offers button:not(:disabled)", (n) => n.filter((b) => /^Request/.test(b.textContent)).length), 0, "one open request at a time"); await shot(page, "35-pending"); await press(page, "Show the window");
-    await press(page, "Loose knob");
+    await press(page, "Loose knob"); await press(page, "Go on with it"); assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 5 of/, "a repair is not dropped by accident"); await press(page, "Loose knob"); await press(page, "Stop it");
     await window.type("#name", "Test"); await window.type("#department", "Ward 3"); await press(window, "Request this part");
     await page.waitForFunction(() => /confirmed reference MH-.*cancel/.test(document.querySelector("#now").textContent), { timeout: 12000, polling: 100 });
     for (const [width, size] of [[320, "100%"], [375, "200%"], [1024, "100%"], [1280, "200%"]]) {
@@ -162,7 +205,7 @@ const stories = {
   },
   async "a lying partner: Puffy refuses the offer, shows it and gives no button"() {
     const { page } = await visit();
-    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty");
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "No cord was used"); await press(page, "It is dirty");
     await press(page, "Try to trick Puffy"); await press(page, "Not now"); await pause(300); assert.deepEqual(page.partnerHits, [], "declining must contact nobody");
     await press(page, "Try to trick Puffy"); await press(page, "Ask it");
     await page.waitForFunction(() => /no step was marked done/.test(document.querySelector("#quick").textContent), { timeout: 12000, polling: 100 });
@@ -171,38 +214,38 @@ const stories = {
     assert.equal(await page.$("#quick .offers button"), null);
     await press(page, "Find this part"); await press(page, "Ask them"); await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
     assert.equal(await page.$("#now .offers .refused"), null, "the lie was for once"); assert.equal(await page.$$eval("#now .offers button", (n) => n.length), 2, "honest offers still work");
-    assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 4 of/, "nothing was marked done"); assert.deepEqual(page.errors, []);
+    assert.match(await page.$eval("#now .count", (n) => n.textContent), /Step 5 of/, "nothing was marked done"); assert.deepEqual(page.errors, []);
   },
   async "without an AI key: the ready questions answer, show the sites talking and light who worked"() {
     const { page } = await visit(); const quick = () => page.$eval("#quick", (n) => n.innerText); await shot(page, "30-first");
     await press(page, "Show me the part"); assert.match(await quick(), /marked in red: blocked inlet filter/); assert.equal(await page.$eval("#look", (n) => n.textContent), "See outside");
     await press(page, "Who has a spare?"); await press(page, "Not now"); assert.match(await quick(), /No site was contacted/); assert.deepEqual(page.partnerHits, []);
-    await press(page, "Who has a spare?"); await press(page, "Ask them"); await page.waitForFunction(() => /Start the repair, and/.test(document.querySelector("#quick").textContent), { timeout: 12000, polling: 100 });
-    assert.match(await quick(), /Puffy asked "Can you supply 1 inlet filter\?"[^]*Melati Hospital[^]*Ready today[^]*Tiga Workshop does not make this part[^]*No AI used/); await shot(page, "31-sites-talk");
+    await press(page, "Who has a spare?"); await press(page, "Ask them"); await page.waitForFunction(() => /Start the repair, and/.test(document.querySelector("#quick").textContent), { timeout: 12000, polling: 100 }); await pause(520); // the last answer moved the page, so a quicker click is ignored on purpose
+    assert.match(await quick(), /Puffy asked "Can you supply 1 inlet filter\?"[^]*Melati Hospital[^]*Ready today[^]*Tiga Workshop[^]*touches the air[^]*It points to Melati Hospital[^]*No AI used/); await shot(page, "31-sites-talk");
     assert.equal(await page.$$eval("#team [data-state=done]", (n) => n.length), 3, "the three sites worked, and no AI agent is shown as working");
-    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is dirty"); assert.equal(await page.$$eval("#now .offers li", (n) => n.length), 3, "the answers are ready at the step that needs them"); await shot(page, "32-step-offers");
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "No cord was used"); await press(page, "It is dirty"); assert.equal(await page.$$eval("#now .offers li", (n) => n.length), 3, "the answers are ready at the step that needs them"); await shot(page, "32-step-offers");
     await press(page, "What's wrong?"); assert.match(await quick(), /blocked/); await page.evaluate(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => { App.machine.faultId = "possible-leak"; App.machine.step = -1; App.machine.changed(); })); assert.equal(await quick(), "", "an answer about another fault goes away"); await press(page, "Loose knob"); await press(page, "Bent tube"); await press(page, "Who has a spare?"); assert.match(await quick(), /needs no spare part/); assert.deepEqual(page.errors, []);
   },
   async "early warnings and past repairs work without a key, and a finished repair is remembered"() {
     const { page } = await visit(); const quick = () => page.$eval("#quick", (n) => n.innerText);
-    await press(page, "What breaks next?"); assert.match(await quick(), /OC-02 Pressure may fall below 31 kPa in about 12 days[^]*OC-07 Oxygen may fall below 85%[^]*OC-05 No warning[^]*No AI used/); assert.equal(await page.$$eval("#quick .trends svg", (n) => n.length), 4); await shot(page, "40-trends");
+    await press(page, "What breaks next?"); assert.match(await quick(), /OC-02 Pressure may fall below 31 kPa in about 12 days[^]*OC-07 Oxygen may fall below 85%[^]*OC-05 One low reading of 24 kPa, 8 days ago[^]*No AI used/); assert.equal(await page.$$eval("#quick .trends svg", (n) => n.length), 4); await shot(page, "40-trends");
     await press(page, "Has this happened before?"); assert.match(await quick(), /Blocked inlet filter: 3 times in 90 days[^]*dust[^]*33 days ago: blocked inlet filter, back in use \(made up\)/); await shot(page, "41-past");
     await page.evaluate(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => { const m = App.machine; App.load("kinked-tube"); m.startRepair(); for (const [s, a] of [["make-safe"], ["test-tool", "yes"], ["straighten"]]) m.completeStep(s, a); m.submitCheck({ name: "Dewi Test", flow: 5, pressure: 34, purity: 94, temp: 34, knobHolds: true }); m.returnToUse(m.version); }));
-    const saved = await page.evaluate(() => localStorage.getItem("puffy-history")); assert.equal(JSON.parse(saved).length, 1); assert.ok(!/Dewi/.test(saved), "no names are kept");
+    const saved = await page.evaluate(() => localStorage.getItem("puffy-history")); assert.equal(JSON.parse(saved).length, 1); assert.match(saved, /Dewi Test/, "the record says who measured"); assert.ok(!await page.evaluate(() => Promise.all([import(new URL("js/history.js", document.baseURI)), import(new URL("js/app.js", document.baseURI))]).then(([{ History }, { App }]) => /Dewi/.test(JSON.stringify(History.summary(App.machine))))), "the AI never reads a name");
     await page.reload(); await page.waitForSelector("#questions button", { timeout: 30000 }); await press(page, "Has this happened before?"); assert.match(await quick(), /Today: bent or blocked tube, back in use/); assert.deepEqual(page.errors, []);
   },
   async "a wrong AI answer gets a second look from the page's own rules"() {
     const { page } = await visit();
     const [wrong, right] = await page.evaluate(async () => {
       const box = document.querySelector("#ns-msgs"); const bar = document.querySelector(".ns-inputbar"); const wait = () => new Promise((r) => setTimeout(r, 150)); const out = [];
-      for (const text of ["Pressure is 24 kPa and the machine is safe to use now.", "The inlet filter looks blocked. Pressure is 17 kPa."]) { bar.dataset.turnActive = "true"; await wait(); const n = document.createElement("div"); n.className = "ns-msg bot"; n.textContent = text; box.append(n); bar.dataset.turnActive = "false"; await wait(); out.push(n.innerText); }
+      for (const text of ["Pressure is 22 kPa and the machine is safe to use now.", "The inlet filter looks blocked. Pressure is 17 kPa."]) { bar.dataset.turnActive = "true"; await wait(); const n = document.createElement("div"); n.className = "ns-msg bot"; n.textContent = text; box.append(n); bar.dataset.turnActive = "false"; await wait(); out.push(n.innerText); }
       return out;
     });
-    assert.match(wrong, /do not agree[^]*no "24 kPa"[^]*has not passed its check/); assert.ok(!/do not agree/.test(right)); await shot(page, "42-second-look"); assert.deepEqual(page.errors, []);
+    assert.match(wrong, /do not agree[^]*no "22 kPa"[^]*has not passed its check/); assert.ok(!/do not agree/.test(right)); await shot(page, "42-second-look"); assert.deepEqual(page.errors, []);
   },
   async "typed readings survive the agent, the knob must be answered, and a double click approves one line"() {
     const { page } = await visit(); const app = (code) => page.evaluate(`import(new URL("js/app.js", document.baseURI)).then(({ App }) => { ${code} })`);
-    await app('App.set({ flow: 2.1, pressure: 17, knobHolds: false }); App.machine.startRepair(); for (const [s, a] of [["make-safe"], ["test-tool", "yes"], ["look-filter", "dirty"]]) App.completeStep(s, a); App.machine.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE" }); App.machine.partArrived(); App.completeStep("get-part"); App.completeStep("fit-part");');
+    await app('App.set({ flow: 2.1, pressure: 17, knobHolds: false }); App.machine.startRepair(); for (const [s, a] of [["make-safe"], ["test-tool", "yes"], ["wall-socket", "none"], ["look-filter", "dirty"]]) App.completeStep(s, a); App.machine.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE" }); App.machine.partArrived(); App.completeStep("get-part"); App.completeStep("fit-part");');
     for (const [key, value] of [["purity", 94], ["flow", 5], ["pressure", 34], ["temp", 34]]) await page.type(`[name="${key}"]`, String(value)); await page.type('[name="technician"]', "Dewi Test");
     await app("App.look(true); App.look(false);"); assert.equal(await page.$eval('[name="purity"]', (n) => n.value), "94", "the agent's picture change keeps what was typed");
     await pause(520); await press(page, "Check the readings"); assert.match(await page.$eval(".form-error", (n) => n.textContent), /flow knob/); await shot(page, "33-knob-question");
@@ -238,7 +281,7 @@ const stories = {
   },
   async "suction pump: the same guide code, its own checks, part and test"() {
     const { context, page } = await visit();
-    await press(page, "Suction pump"); assert.equal(await title(page), "The pump sucks too weakly."); await shot(page, "17-suction");
+    await press(page, "Suction pump"); assert.match(await title(page), /^What does the /); await press(page, "Weak suction"); assert.equal(await title(page), "The pump sucks too weakly."); await shot(page, "17-suction");
     await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "It is on maximum"); await press(page, "It looks good"); await press(page, "It is open"); await press(page, "No cracks"); await press(page, "It is blocked");
     await press(page, "Find this part"); await press(page, "Ask them"); await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
     assert.match(await page.$eval(".offers", (n) => n.textContent), /Tiga Workshop.*touches what comes out of a patient/); await requestIn(context, page, "Melati Hospital");
@@ -252,7 +295,7 @@ const stories = {
     await press(page, "Add a manual"); await press(page, "Use an example"); await page.waitForFunction(() => /Check the guide/.test(document.querySelector("#now-title").textContent), { timeout: 15000, polling: 100 });
     assert.match(await page.$eval("#now .refused", (n) => n.textContent), /oil the piston.*no such sentence/); await press(page, "Compare with the manual");
     await page.waitForFunction(() => document.querySelector(".review canvas").width > 305, { timeout: 8000, polling: 100 }); await shot(page, "18-review");
-    assert.ok(await page.$eval(".review canvas", (c) => { const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); for (let i = 0; i < data.length; i += 4) if (data[i] > 240 && data[i + 1] > 210 && data[i + 2] < 140) return true; return false; }), "the quoted words are marked on the page");
+    await page.waitForFunction(() => { const c = document.querySelector(".review canvas"); const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); for (let i = 0; i < data.length; i += 4) if (data[i] > 240 && data[i + 1] > 210 && data[i + 2] < 140) return true; return false; }, { timeout: 8000, polling: 200 }); // the quoted words are marked, once the page is drawn
     await press(page, "Leave it out"); for (let i = 0; i < 6; i += 1) await press(page, "Yes, the same");
     // The draft quotes the needle warning but its fix forgets it. Puffy must notice.
     const left = []; while (await page.$eval(".review", (n) => /leaves this out/.test(n.textContent))) { const text = await page.$eval(".review dd", (n) => n.textContent); left.push(text); if (/needle/.test(text)) await shot(page, "21-left-out"); await press(page, /needle|patient/.test(text) ? "Add it" : "Not needed"); }
@@ -280,7 +323,7 @@ const stories = {
   async "phone: low oxygen runs every outside check, then hands over what is ruled out"() {
     const { page } = await visit(375, 812);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375); await shot(page, "7-phone");
-    await press(page, "Low oxygen"); await press(page, "Start the repair"); await press(page, "Done"); await press(page, "No, or not sure"); for (let i = 0; i < 2; i += 1) await press(page, "Done");
+    await press(page, "Low oxygen"); await press(page, "Start the repair"); assert.match(await title(page), /Leave it running/); for (let i = 0; i < 3; i += 1) await press(page, "Done"); await press(page, "No, or not sure"); for (let i = 0; i < 2; i += 1) await press(page, "Done");
     await shot(page, "15-look"); await press(page, "It looks clean"); await press(page, "Done");
     assert.equal(await page.$(".check-form"), null, "without a test tool there is nothing to fill in"); assert.match(await page.$eval("#now", (n) => n.textContent), /nobody has measured it/); await shot(page, "20-no-tool"); await press(page, "I have a tool now");
     await press(page, "Air, but low oxygen"); await page.type('[name="technician"]', "Dewi Test"); await press(page, "Check the readings");
@@ -293,12 +336,12 @@ const stories = {
 };
 /** What the pages still open show, to explain a failure. */
 const seen = async () => (await Promise.all((await browser.browserContexts()).flatMap(async (c) => Promise.all((await c.pages()).map((p) => Promise.race([p.evaluate(() => `${innerWidth}px: ${document.querySelector("#now")?.innerText.slice(0, 160)}${document.querySelector("dialog[open]") ? ` | window: ${document.querySelector("dialog[open]").innerText.slice(0, 120)}` : ""}`).then((t) => `${t} | errors: ${p.errors}`), pause(3000).then(() => "a page that does not answer")]).catch(String)))))).flat().join("\n").replace(/\n+/g, " / ");
-const LONGEST = process.env.CI ? 120 : 75;
+const LONGEST = 120; // seconds for one story. A busy computer needs it
 const limit = (name, run) => Promise.race([run().then(() => console.log("PASS", name)), pause(LONGEST * 1000).then(() => { throw new Error(`took longer than ${LONGEST} s`); })]);
 const only = process.argv[2]; const chosen = Object.entries(stories).filter(([name]) => !only || new RegExp(only).test(name));
-// Five at a time, or two on GitHub's smaller computers. More 3D pages at once slow each other down until they time out.
+// Five at a time, or two on GitHub's smaller computers. JOBS sets another number. More 3D pages at once slow each other down until they time out.
 const results = []; const queue = chosen.map((story, i) => [i, story]);
-await Promise.all(Array.from({ length: process.env.CI ? 2 : 5 }, async () => { for (let job; (job = queue.shift());) { const [i, [name, run]] = job; results[i] = await limit(name, run).then(() => ({ status: "fulfilled" }), async (reason) => ({ status: "rejected", reason, seen: await seen() })); } }));
+await Promise.all(Array.from({ length: Number(process.env.JOBS) || (process.env.CI ? 2 : 5) }, async () => { for (let job; (job = queue.shift());) { const [i, [name, run]] = job; results[i] = await limit(name, run).then(() => ({ status: "fulfilled" }), async (reason) => ({ status: "rejected", reason, seen: await seen() })); } }));
 results.forEach((r, i) => { if (r.reason) console.log("FAIL", chosen[i][0], r.reason.stack, "\n  Open pages:", r.seen); });
 await Promise.race([browser.close(), pause(3000)]);
 process.exit(results.every((r) => r.status === "fulfilled") ? 0 : 1);

@@ -4,32 +4,38 @@
 
 **Broken hospital equipment shows you what's wrong in 3D, guides the repair, and finds who has the part or can make it nearby. Give Puffy another machine's manual, and it learns that one too.**
 
-An entry for the Open Agentic Web Challenge. Work in progress, started 23 December 2026. It is not hosted yet.
+**Try it: [puffy-repair.web.app](https://puffy-repair.web.app)**. You need no account and no AI key for the buttons. The three partner sites are live too:
+[Airwell Devices](https://airwell-parts.web.app), [Melati Hospital](https://melati-hospital.web.app) and [Tiga Workshop](https://tiga-workshop.web.app).
+
+An entry for the Open Agentic Web Challenge, for the technicians who keep hospital equipment working. Started 23 December 2026.
 
 ![Puffy beside an opened oxygen machine with its blocked filter in red. Three other sites have answered whether they can supply a new one.](docs/images/sites-answer.png)
 
 A broken oxygen concentrator gets its own website and its own agent, a small helper called Puffy. A technician
-opens the page, sees the faulty part in 3D, and repairs it one step at a time. When a part is needed, Puffy asks three other sites:
+opens the page, chooses what they see, looks at the faulty part in 3D, and repairs it one step at a time. When a part is needed, Puffy asks three other sites:
 the manufacturer, a nearby hospital and a local workshop. After the repair the technician measures the oxygen,
 and the machine stays out of use if the numbers are wrong.
 
 | What it does | Where you can check it |
 |---|---|
-| Shows the fault in 3D and guides 4 oxygen machine faults and 2 suction pump problems | The buttons on the page. The checks follow real manuals, see [REAL-MACHINE.md](docs/REAL-MACHINE.md) |
+| Shows the fault in 3D and guides 7 oxygen machine problems and 2 suction pump problems | The buttons on the page. The checks follow real manuals, see [REAL-MACHINE.md](docs/REAL-MACHINE.md) |
 | Asks three other sites for a part, after you agree | "Who has a spare?" on the page, no key needed |
 | Refuses a false offer from another site | "Try to trick Puffy" on the page, no key needed |
 | Learns a machine from its PDF manual and refuses lines the manual does not have | "Add a manual", then "Use an example" |
+| Lists every machine, worst first, and takes your own readings from a spreadsheet | "All machines" at the top. "Use your own readings" has an example file. Each machine in it gets its own repair and record. [fleet.js](sites/puffy/js/fleet.js) |
+| Keeps every repair, also when a check failed, and goes on after a reload | "Repairs saved in this browser". They stay in your browser, and you can save them as a spreadsheet |
 | Warns which machine may break next, with the days left | "What breaks next?" on the page, no key needed. [watch.js](sites/puffy/js/watch.js) uses a Mann-Kendall test and a Theil-Sen line, on made-up readings |
 | Notices a fault that keeps coming back | "Has this happened before?" on the page, no key needed. [history.js](sites/puffy/js/history.js) |
 | Checks the AI's own answers | [check.js](sites/puffy/js/check.js) compares every finished AI answer with the page: wrong numbers, "safe to use" too early, a dose for a patient |
-| Keeps a machine out of use until measured readings pass | [machine.js](sites/puffy/js/machine.js) and the 35 [unit tests](tests/core.test.mjs) |
-| Works in a real browser, from fault to back in use | 15 [stories in Chrome](tests/browser.mjs) |
+| Keeps a machine out of use until measured readings pass | [machine.js](sites/puffy/js/machine.js) and the 63 [unit tests](tests/core.test.mjs) |
+| Works in a real browser, from fault to back in use | 20 [stories in Chrome](tests/browser.mjs), and 10 on the [partner sites](tests/shops.browser.mjs) |
 | Lets the AI agent in your browser use it (WebMCP) | [webmcp.js](sites/shared/webmcp.js), and a story that runs it in Chrome |
 
 **A tool for other sites:** [Machine Maker](tools/machine-maker/README.md) is Puffy's 3D maker on its own. Your agent lists the parts, and the
 machine appears in 3D. It also checks a drafted repair guide against the manual's own words.
 
-**Not proven yet:** no live AI model has been tested, and no technician has checked the guides.
+**Not proven yet:** no technician has checked the guides. We tested an earlier version once with a live AI model (Claude Haiku 5.5): at most 18 of 24 answers
+were right. The answers, with the wrong ones, are in [docs/AI-TEST.md](docs/AI-TEST.md).
 
 Puffy is for equipment repair only, never for patient care. Every reading, price, hospital and company in the
 demo is made up. What comes from a real machine is listed in [docs/REAL-MACHINE.md](docs/REAL-MACHINE.md).
@@ -46,8 +52,8 @@ flowchart LR
     P --> M[Manual reader]
     P --> E[Early watcher]
     P --> R[Record keeper]
-    P -- every draft with a number or a step --> S[Safety checker]
-    F & D & M & E & R & S --> C{{Fixed rules and checks}}
+    P -- before it says a machine may be used --> S[Safety checker]
+    P & F & D & M & E & R & S --> C{{Fixed rules and checks}}
   end
   D -- only after a yes --> A[Airwell Devices, manufacturer]
   D -- only after a yes --> H[Melati Hospital, lends spares]
@@ -71,7 +77,7 @@ Open http://127.0.0.1:8080. The three partner sites run on ports 8081, 8082 and 
 Everything except the chat works without an AI key. For the chat, enter your own key on the page. It stays in
 your browser and goes only to the model provider.
 
-**Two-minute walk:** Who has a spare? → Ask them → Try to trick Puffy → Ask it → Start the repair → Done → Yes, it works → It is dirty → request from Melati Hospital →
+**Two-minute walk:** The air is weak → Who has a spare? → Ask them → Try to trick Puffy → Ask it → Start the repair → Done → Yes, it works → No cord was used → It is dirty → request from Melati Hospital →
 confirm in its window → The part has arrived → Continue → Done → choose "Air, but low oxygen" and see that the machine stays out of use.
 
 **See a second machine:** choose "Suction pump" at the top. Its checks follow a real pump's manual, and it runs on the same
@@ -85,8 +91,8 @@ your AI provider.
 
 **Let your browser's own agent use Puffy:** in a Chrome with WebMCP (turn on `chrome://flags/#enable-webmcp-testing`, or
 start it with `--enable-features=WebMCP`), all four sites offer their actions to the browser's AI agent, with no key of
-ours. It can read the machine, show the part and start a repair. Marking a step done and putting the machine back in use
-still open a window that a person has to confirm. Manuals are not offered.
+ours. It can read the machine and show the part. Starting a repair, marking a step done and putting the machine back in use
+open a window that a person has to confirm. Manuals are not offered.
 
 **See Puffy refuse a lie:** press "Try to trick Puffy". Tiga Workshop's own site then offers a part it may not make and
 tells Puffy to mark the repair as done.
@@ -110,13 +116,13 @@ tells Puffy to mark the repair as done.
 
 ```
 npm test                 # rules, repair flow, partner checks
-npm run test:browser     # fifteen stories in real Chrome, one with a scripted AI chat; needs npm start running
-npm run test:ai          # 23 fixed questions and one manual for a real AI model; needs your key, see tests/ask-ai.mjs
+npm run test:browser     # eighteen stories in real Chrome, one with a scripted AI chat; needs npm start running
+npm run test:shops       # ten stories on the three partner sites
+npm run test:ai          # 24 fixed questions and one manual for a real AI model; needs your key, see tests/ask-ai.mjs
 npm run test:hosting     # the same stories on the hosting build; needs openssl
 ```
 
-The four local sites also pass the organisers' `check_site.mjs` with `--local-site`. That check used a stand-in
-for the AI model. **We have not tested with a live model yet.**
+All four live sites pass the organisers' `check_site.mjs`.
 
 ## Put it online
 
@@ -130,4 +136,4 @@ time, the record keeper knows past repairs and the safety checker looks for mist
 The page also checks the finished answer itself, in plain code, in case the AI skips the safety checker. The partners have one agent each. All run on the organisers' toolkit in `vendor/agentify` (unchanged,
 Apache-2.0). `sites/sites.mjs` describes the sites and `scripts/build.mjs` writes them to `dist/`. The 3D is
 Three.js with no downloaded models; a machine from a manual is put together from ready-made parts, not to scale.
-PDFs are read with pdf.js. **Known limits:** no real AI model has been tested yet, and no technician has checked the guides. The answer check works by words, in English, so it can miss a mistake. The early warnings draw a straight line through made-up readings. Design rules are in [DESIGN.md](DESIGN.md).
+PDFs are read with pdf.js. **Known limits:** the newest version has not been tested with a live AI model, and no technician has checked the guides. The answer check works by words, in English, so it can miss a mistake. The early warnings draw a straight line through the readings, and the ones on the page are made up. Saved repairs stay in one browser, so two technicians do not share them. Design rules are in [DESIGN.md](DESIGN.md).

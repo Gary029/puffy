@@ -5,7 +5,7 @@ const cite = { page: 1, quote: "" };
 const check = (id, partId, question, bad, good, fix, more = {}) => ({ id, partId, question, bad, good, fix, engineer: false, source: cite, ...more });
 
 export const SUCTION = {
-  id: "suction", name: "Suction pump", unit: "SP-02", start: "weak-suction",
+  id: "suction", name: "Suction pump", unit: "SP-02",
   manual: { title: "Medela Basic, instructions for use (2024)", url: "https://medela.com/200-surgical-and-woundcare/solutions/professional-vacuum-solutions/surgical-airway-suction/dominant-flex/pdfs/200-6325-2024-01-d-ifu-basic-musa-490x350mm-en-low.pdf" },
   tool: "Do you have a vacuum gauge you trust? The one on the pump counts if it rests at zero.",
   look: { case: "box", wheels: true, handle: true },

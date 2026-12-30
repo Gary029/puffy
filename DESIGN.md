@@ -73,7 +73,8 @@ Numbers use tabular figures.
 One 1,312px grid of four columns with 64px margins, 24px on phones. The machine takes the left two columns, with
 Puffy in their bottom right corner, and the job takes the right two. The four readings sit below on the same columns. Every section starts on the same left edge.
 
-The first screen holds one headline, one short reason, one main button, Puffy's chat and the readings.
+The first screen asks "What do you see?", with one button for each problem. No reading is shown before someone chooses or measures. After that it
+holds one headline, one short reason, one main button, Puffy's chat and the readings.
 The rule behind the fault, the safety note and the other faults come after it.
 
 ## Shapes and depth
@@ -87,9 +88,12 @@ has light.
 - **The machine:** its flow meter shows the real flow, and one lamp is lit: red for a fault, green when it works. The
   knob slips when it is broken, and the tube has a sharp bend when that is the fault. No brand names or logos.
 - **The chat:** a white speech bubble that points at Puffy, with five ready questions and "Try to trick Puffy". Without an AI key they are answered below the buttons, with the words "No AI used". It is small until someone
-  talks, then it grows. When Puffy explains the fault, the machine opens. Without an AI key, one line says so. Below it, a plain row
-  of names shows which agent or partner site is working. Each agent has a small portrait in its own costume. It hops
-  while the agent works, then keeps a teal ring and an underlined name.
+  talks, then it grows. When Puffy explains the fault, the machine opens. Without an AI key, one line says so. Below it, a row
+  of small portraits, each in its own costume, shows which agent or partner site is working. A portrait hops
+  while its agent works, then keeps a teal ring and shows its name. "Who does what" opens all the names.
+- **All machines:** plain rows with thin lines, worst first: the unit, what to do, 30 days of readings as a small line, and the dates. Only a machine
+  that is out of use or has a warning gets red.
+- **Saved repairs:** one line each. It opens to the full record, with failed checks and who measured.
 - **A refused offer:** what the site said is struck through, Puffy's reason is bold, and there is no button.
 - **The puff:** the body springs, then three soft rings leave the tube. It plays when a repair is finished or
   when someone taps Puffy. Nothing else on the site celebrates.

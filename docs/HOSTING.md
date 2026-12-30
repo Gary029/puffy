@@ -1,64 +1,63 @@
 # Put the four sites online
 
-We use Cloudflare Pages: four projects, all connected to this repository. Each project gets its own https
-address, which Puffy's site and its three partner sites need. Four projects fit Cloudflare's limit of five per repository, and the free
-plan allows 500 builds a month.
+The sites are on Firebase Hosting, in the Google Cloud project `puffy-repair`. The project has no billing account, so it cannot
+cost money. If a free limit is reached, the site stops until the limit resets.
 
-You need a Cloudflare account, and permission to connect it to the GitHub repository.
-
-## 1. Create four Pages projects
-
-In Cloudflare, open Workers & Pages, create a **Pages** project and connect it to `Gary029/puffy`. Do this four times:
-
-| Project name | Build output directory |
+| Site | Address |
 |---|---|
-| `puffy-repair` | `dist-host/puffy` |
-| `airwell-parts` | `dist-host/maker` |
-| `melati-hospital` | `dist-host/hospital` |
-| `tiga-workshop` | `dist-host/workshop` |
+| Puffy | https://puffy-repair.web.app |
+| Airwell Devices | https://airwell-parts.web.app |
+| Melati Hospital | https://melati-hospital.web.app |
+| Tiga Workshop | https://tiga-workshop.web.app |
 
-These settings are the same for all four:
+The addresses are in [hosting.json](../hosting.json). The maker's address still has its old name, "airwell-parts".
 
-- Production branch: `main`
-- Framework preset: none
-- Build command: `npm run build:host`
-- Root directory: leave empty
+## Publish a new version
 
-**The first build fails on purpose**, because the sites don't know each other's addresses yet.
-
-## 2. Fill in the addresses
-
-If a name is taken, Cloudflare adds a few random characters to it. So copy each address from its project page
-instead of guessing. Put them in [hosting.json](../hosting.json), with no slash at the end:
-
-```json
-{
-  "puffy": "https://puffy-repair.pages.dev",
-  "maker": "https://airwell-parts.pages.dev",
-  "hospital": "https://melati-hospital.pages.dev",
-  "workshop": "https://tiga-workshop.pages.dev"
-}
-```
-
-Run `npm run build:host` to check the file, then merge the change into `main`. All four projects build again.
-
-## 3. Check the live sites
-
-In a copy of [the organisers' repository](https://github.com/cognizant-ai-labs/agentic-web), run this once for
-each address. Leave out `--local-site`:
+You need Node 22 or newer, and `gcloud` signed in to the account that owns the project.
 
 ```
-node conformance/check_site.mjs https://puffy-repair.pages.dev/
+npm install
+npm run test:hosting
+npm run build:host
+npm run deploy -- --dry-run
+npm run deploy
 ```
 
-Then do one full repair on a phone, including the request to Melati Hospital.
+If `gcloud` has more than one account, set `PUFFY_ACCOUNT` to the right email address first.
+
+A brand new project can answer 403 for a few minutes while Google passes its permissions around. Wait, then run the deploy again.
+
+## Check the live sites
+
+In a copy of [the organisers' repository](https://github.com/cognizant-ai-labs/agentic-web), run this for each address:
+
+```
+node conformance/check_site.mjs https://puffy-repair.web.app/
+```
+
+To run our own browser stories on the live site, set `PUFFY_URL` to `https://puffy-repair.web.app/` and run `npm run test:browser`.
 
 ## Good to know
 
-- Preview addresses, such as `abc123.puffy-repair.pages.dev`, can't request parts. The partner sites accept
-  requests only from Puffy's main address.
-- Every merge into `main` updates the live sites. Don't merge during judging unless something is broken.
+- Pushing to GitHub does not change the live sites. Only `npm run deploy` does.
+- To undo a release, open Hosting in the Firebase console and choose an earlier one.
 - The sites must stay online until 19 January 2027, 08:00 Jakarta time.
-- Never add an AI key to Cloudflare. Visitors enter their own key, and it must not reach our hosting.
-- `npm run test:hosting` tests the hosting build on your computer. It uses our own copy of Cloudflare's rules,
-  so step 3 is still needed.
+- Never put an AI key on the site. Visitors enter their own key, and it stays in their browser.
+
+## The AI that comes with the page
+
+A visitor needs no key when Puffy's own AI is on. The page sends each question to a small server, [server/worker.js](../server/worker.js),
+which adds the key and passes it on to Claude. It runs on Google Cloud Run in its own project, `puffy-ai-server`, so the sites' project
+stays without billing. It is off while [ai.json](../ai.json) says `"on": false`.
+
+1. In the Claude Console, make a key only for Puffy, in its own workspace with a low monthly spend limit.
+2. Save the key in Secret Manager as `claude-key`, then deploy the `server/` folder to Cloud Run with at most one copy. Set `SITE` to the four site
+   addresses with commas between them. Every address missing there is refused.
+3. Put the server's address, ending in `/v1`, in `ai.json`, set `"on"` to `true`, then build and deploy the sites.
+
+Try it on your own computer first: set `PUFFY_MODEL_KEY`, then `npm run test:ai -- --included`. It also says what the questions cost.
+
+Limits, in `server/worker.js`: 120 AI calls a day for one visitor and 800 for everyone. One question is about 3 to 12 calls. The count starts
+again when the server has slept. The server picks the model, limits the length of each answer, answers only our four sites and stops by itself after the judging. A person who writes their own
+program can pretend to be the page, so the spend limit in step 1 is the real limit on cost.

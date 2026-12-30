@@ -1,1 +1,9 @@
 :root { --page: #fffdf5; --band: #ffd766; --ink: #33270a; --deep: #6e4c00; --soft: #6d5f3b; --line: #eadfbd; --alert: #b9321c; }
+/* One product, shown big. What the workshop refuses to make gets as much room as what it makes. "main" lets these rules win over the shared ones. */
+main > .intro { align-items: center; padding-block: 0 8px; } #side img { display: block; width: min(100%, 420px); height: auto; margin-inline: auto; }
+main > #parts { padding-block: 8px 24px; background: var(--band); } #parts .part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 24px; align-items: start; } #parts .part > img { display: none; }
+#parts :is(.stock, .fits, dt) { color: var(--ink); } main .part .act { flex-flow: column nowrap; align-items: flex-start; } #parts .talk { background: var(--page); }
+#cannot .list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 24px; }
+#cannot .part { display: grid; gap: 12px; align-content: start; } #cannot .part > img { max-width: 200px; } .words p + p { margin-top: 4px; }
+@media (max-width: 860px) { main > .intro { padding-top: 8px; } #parts .part, #cannot .list { grid-template-columns: minmax(0, 1fr); } #side img { width: min(72%, 280px); } #cannot .part { grid-template-columns: 96px minmax(0, 1fr); } #cannot .act { grid-column: 1 / -1; } }
+@media (max-width: 20em) { #cannot .part { grid-template-columns: minmax(0, 1fr); } #cannot .part > img { max-width: 120px; } }

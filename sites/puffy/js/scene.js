@@ -7,6 +7,7 @@ import { buildSimple } from "./simple.js";
 
 // The cabinet: width, height, middle, front and back. PANEL is the face of the control panel.
 const CASE = { w: 1.78, h: 2.28, y: 1.5, front: 0.66, back: -0.72 }; const PANEL = CASE.front + 0.03;
+const NAME = [-0.19, 2.36, PANEL + 0.012, 0.5, 0.13, 0.115, "#eef4f1"]; // the machine's name on the panel: place, size, letters, colour
 const FRONT_AWAY = [-0.6, 0, 1.75]; // where the front goes when the machine opens
 const ballHeight = (flow) => 1.84 + Math.min(5.5, Math.max(0, flow)) * 0.092;
 // The air tube from the outlet to the floor, as it should hang and with a sharp bend in it.
@@ -48,6 +49,11 @@ export class MachineScene extends Studio {
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
     const m = this.mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true }), x + w / 2, y, z); m.userData.flat = true; return m;
   }
+  /** Paint the name of the machine the technician stands beside on the panel. */
+  sign(unit) {
+    if ((this.signed ?? "OC-04") === unit) return; this.signed = unit; const old = this.name; const size = Math.min(0.115, 0.9 / unit.length);
+    this.name = this.text(unit, ...NAME.slice(0, 5), size, NAME[6]); this.name.userData.color = this.name.material.color.clone(); old.parent.add(this.name); old.removeFromParent(); old.material.map.dispose(); old.material.dispose(); old.geometry.dispose(); this.due = 3;
+  }
   shell(from, depth, faceAt, box = CASE) { return super.shell(from, depth, faceAt, box); }
 
   build() {
@@ -64,7 +70,7 @@ export class MachineScene extends Studio {
     this.part("front", FRONT_AWAY, 0.22, ...this.shell(0, CASE.front - 0.05, CASE.front - 0.09),
       this.plate(1.42, 0.86, 0.09, 0.035, this.mat(COLOR.panel, { roughness: 0.5, clearcoat: 0.2 }), 0, 2.08, PANEL - 0.035),
       this.plate(0.3, 0.7, 0.05, 0.03, this.plastic("#f8faf7"), -0.48, 2.08, PANEL), this.cylinder(0.05, 0.56, this.mat("#e9fbf6", { transparent: true, opacity: 0.45, roughness: 0.05, clearcoat: 1 }), -0.52, 2.08, PANEL + 0.07), this.ball, ...marks,
-      this.text("OC-04", -0.19, 2.36, PANEL + 0.012, 0.5, 0.13, 0.115, "#eef4f1"), this.text("Oxygen concentrator", -0.19, 2.25, PANEL + 0.012, 0.8, 0.09, 0.066, "#c9d8d3", 600), ...Object.values(this.lamps),
+      this.name = this.text("OC-04", ...NAME), this.text("Oxygen concentrator", -0.19, 2.25, PANEL + 0.012, 0.8, 0.09, 0.066, "#c9d8d3", 600), ...Object.values(this.lamps),
       this.dial(0.155, 0.03, this.steel(), -0.08, 1.95, PANEL + 0.012, 0.01), this.dial(0.035, 0.12, this.steel(), -0.08, 1.95, PANEL + 0.06, 0.01),
       this.plate(0.16, 0.24, 0.03, 0.03, this.plastic("#222d2f"), 0.54, 1.95, PANEL), this.rocker, ...slats(6, 1.05, 0.72, 0.1, CASE.front + 0.003, () => this.mat(COLOR.vent, { roughness: 0.9, clearcoat: 0 })));
 

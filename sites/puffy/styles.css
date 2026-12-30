@@ -35,7 +35,7 @@
 .notes { max-width: 42ch; margin: 0 0 16px; padding-left: 1.2em; font-weight: 700; } .notes li + li { margin-top: 8px; }
 .offers { margin: 0 0 16px; padding: 0; list-style: none; border-top: 2px solid var(--line); }
 .offers li { display: grid; gap: 4px; justify-items: start; padding: 16px 0; border-bottom: 2px solid var(--line); }
-.offers:focus { outline: none; }
+.offers:focus { outline: none; } .offers .own { font-style: italic; }
 .offers q { color: var(--soft); text-decoration: line-through; } .offers .refused span { font-weight: 700; }
 .offers button { min-height: 48px; margin-top: 8px; padding: 0 24px; border: 0; border-radius: 28px; background: var(--deep); color: #fff; }
 .offers .row { margin: 0; } .offers .link { min-height: 44px; margin-top: 8px; padding: 0; border-radius: 6px; background: none; color: var(--deep); }
@@ -48,6 +48,17 @@
 .check-form .tick { display: flex; flex-wrap: wrap; gap: 0 28px; margin: 0 0 12px; padding: 0; border: 0; } .tick legend { padding: 0; font-weight: 700; }
 .check-form .tick label { display: flex; align-items: center; gap: 12px; min-height: 48px; } .tick input { width: 20px; height: 20px; }
 .check-form .notice { margin: 12px 0 0; } .check-form .row { margin: 16px 0; } .check-form .demo-row { margin-top: 0; }
+/* All machines, worst first */
+.fleet { padding: 56px var(--edge) 0; scroll-margin: 0; } .fleet h2 { margin: 0 0 12px; } .fleet h3 { margin: 40px 0 8px; font-size: 1.5rem; line-height: 1.2; } .fleet p { margin: 0; }
+#fleet-about { max-width: 70ch; margin-bottom: 20px; }
+#fleet-search { display: grid; gap: 4px; max-width: 420px; margin-bottom: 20px; font-weight: 700; } #fleet-search[hidden] { display: none; } #fleet-search input { min-height: 48px; padding: 8px 16px; border: 2px solid var(--soft); border-radius: 14px; background: #fff; color: var(--ink); font: inherit; }
+#unit { margin: 0 0 8px; font-weight: 700; } #fleet-more, #records-more { margin: 12px 0; }
+#fleet-list { margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--line); }
+#fleet-list li { display: grid; grid-template-columns: 12rem minmax(0, 1fr) 7.5rem 15rem; align-items: center; gap: 8px 24px; padding: 12px 0; border-bottom: 2px solid var(--line); }
+#fleet-list .who b { display: block; font-size: 1.5rem; line-height: 1.2; } #fleet-list .what strong { display: block; } #fleet-list [data-level="0"] .what strong { color: var(--alert); }
+#fleet-list .dates { font-size: 1rem; color: var(--soft); }
+.fleet polyline, #quick .trends polyline { fill: none; stroke: var(--deep); stroke-width: 3; stroke-linejoin: round; } .fleet .warn, #quick .trends .warn { stroke: #a62512; } .fleet .limit, #quick .trends .limit { stroke: var(--soft); stroke-width: 2; stroke-dasharray: 5 5; }
+#records-list details { border-bottom: 2px solid var(--line); } #records-list summary { min-height: 48px; padding: 12px 0; cursor: pointer; font-weight: 700; } #records-list .record { max-width: 860px; margin-bottom: 16px; border: 0; padding: 0; }
 .record { display: grid; grid-template-columns: 8.5rem 1fr; gap: 6px 24px; margin: 0; padding: 16px 0; border-block: 2px solid var(--line); }
 .record dt { color: var(--soft); } .record dd { margin: 0; font-weight: 700; }
 .record ~ .main, .record ~ .plain { margin: 24px 16px 0 0; }
@@ -62,8 +73,12 @@
 #agent-app #questions button:hover { background: var(--deep); color: #fff; }
 #agent-app #questions button:disabled { opacity: .55; cursor: default; }
 #agent-app #assistant-status { margin: 12px 0 0; font-size: 1.125rem; } #assistant-status:empty { display: none; }
-#team-title { margin: 8px 0; font-size: 1rem; }
-#team { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 4px 20px; margin: 0; padding: 0; list-style: none; }
+.crew { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } #team-title { margin: 8px 0; font-size: 1rem; } #team-more { font-size: 1rem; }
+/* Small portraits, so the readings stay on the first screen. "Who does what" opens the names. */
+#team { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+#team.open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 4px 20px; }
+#team:not(.open) li:not([data-state]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#team:not(.open) li[data-state] { padding-right: 12px; } #team:not(.open) img { width: 48px; height: 48px; }
 #team li { display: flex; align-items: center; gap: 12px; font-size: 1rem; color: var(--soft); }
 #team img { flex: none; width: 56px; height: 56px; border: 3px solid transparent; border-radius: 50%; background: #eef8f4; }
 #team b { display: block; color: var(--ink); } #team li[data-state] img { border-color: var(--deep); } #team li[data-state] b { text-decoration: underline 2px; text-underline-offset: .25em; }
@@ -75,7 +90,7 @@
 .model [data-ns-slot] { padding: 12px; border-radius: 14px; background: #fff; } .model [data-ns-slot="header"] { margin-top: 12px; }
 
 #readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; margin: 0 var(--edge); padding: 20px 0 24px; border-top: 2px solid var(--line); }
-#readings dt { font-size: 1rem; } #readings dd { margin: 0; }
+#readings-note { margin: 0 var(--edge) 8px; } #readings dt { font-size: 1rem; } #readings dd { margin: 0; }
 #readings b { display: block; font-size: 1.5rem; font-weight: 800; line-height: 1.3; font-variant-numeric: tabular-nums; }
 #readings span { display: block; font-size: 1rem; line-height: 1.3; }
 #readings .bad b, #readings .bad span { color: var(--alert); }
@@ -123,7 +138,8 @@ body > .ask h2, body > dialog.ask h2 { margin: 0 0 12px; font: 800 2rem/1.12 "Nu
   .view { position: relative; height: 40vh; min-height: 280px; margin-inline: calc(var(--edge) * -1); } #stage { right: 0; }
   #now { padding-block: 8px 28px; } .talk .bubble::before { left: auto; right: 60px; top: -13px; bottom: auto; border-width: 0 10px 14px; border-color: transparent transparent #fff; } .actions { margin-top: 20px; }
   #now h1.step { font-size: 1.5rem; }
-  #readings { grid-template-columns: 1fr 1fr; }
+  #readings { grid-template-columns: 1fr 1fr; } .working .view { height: 190px; min-height: 0; } /* the step matters more than the picture */
+  .fleet { padding-top: 40px; } #fleet-list li { grid-template-columns: minmax(0, 1fr) 7.5rem; } #fleet-list .what, #fleet-list .dates { grid-column: 1 / -1; } #fleet-list :is(svg, li > span) { grid-row: 1; grid-column: 2; }
 }
 @media (max-width: 560px) {
   #sliders label { grid-template-columns: 1fr 3rem; } #sliders label input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
@@ -133,12 +149,12 @@ body > .ask h2, body > dialog.ask h2 { margin: 0 0 12px; font: 800 2rem/1.12 "Nu
 @media (max-width: 330px) { :root { --edge: 16px; } .top { column-gap: 10px; font-size: 1rem; } }
 @media (max-width: 280px) { .check-form .measures, #readings { grid-template-columns: 1fr; } }
 @media print {
-  body { background: #fff; } .view, #readings, .more, .facts, .talk, .top a:last-child, #now button { display: none !important; }
-  .bench, .side { display: block; min-height: 0; }
+  body { background: #fff; } .view, #readings, #readings-note, .more, .facts, .talk, .top a:last-child, #now button { display: none !important; }
+  .bench, .side { display: block; min-height: 0; } .fleet { display: none; }
 }
 
 /* Early warnings, past repairs and the second look at an AI answer */
 #quick .trends, #quick .past { margin: 0 0 8px; padding: 0; list-style: none; }
 #quick .trends li { display: flex; align-items: center; gap: 16px; padding: 8px 0; } #quick .trends p { margin: 0; } #quick .past li { padding: 4px 0; }
-#quick .trends svg { flex: none; } #quick .trends polyline { fill: none; stroke: var(--deep); stroke-width: 3; stroke-linejoin: round; } #quick .trends .warn { stroke: #a62512; } #quick .trends .limit { stroke: var(--soft); stroke-width: 2; stroke-dasharray: 5 5; }
+#quick .trends svg { flex: none; }
 .doubt { margin-top: 12px; padding: 12px 16px; border: 2px solid #a62512; border-radius: 12px; background: #fff; color: var(--ink); } .doubt p { margin: 4px 0 0; }

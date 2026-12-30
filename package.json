@@ -14,8 +14,11 @@
     "build:tool": "node scripts/build-tool.mjs",
     "test:tool": "node tests/tool.browser.mjs",
     "test:browser": "node tests/browser.mjs",
+    "test:shops": "node tests/shops.browser.mjs",
     "build:host": "node scripts/build-host.mjs",
+    "deploy": "node scripts/deploy-firebase.mjs",
     "test:hosting": "node tests/hosting.mjs",
+    "test:included": "node tests/included-ai.mjs",
     "test:ai": "node tests/ask-ai.mjs"
   },
   "dependencies": {

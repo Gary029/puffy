@@ -1,1 +1,10 @@
 :root { --page: #fff9fb; --band: #ffd3df; --ink: #4a1229; --deep: #a32354; --soft: #7d4f60; --line: #efd3dc; --alert: #b9321c; }
+/* The equipment room's list: one line for each part, with the places on the shelf drawn. "main" lets these rules win over the shared ones. */
+#side b { display: block; font-size: 2rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.list { border-top: 2px solid var(--line); } #cannot .list { margin-top: 16px; }
+.part { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.35fr) 15rem; gap: 12px 24px; align-items: center; padding: 16px 0; border-bottom: 2px solid var(--line); } #cannot .part { grid-template-columns: 150px minmax(0, 1fr) auto; }
+main .part .act { flex-flow: column nowrap; align-items: flex-start; }
+.slots { display: inline-flex; gap: 6px; margin-right: 10px; vertical-align: -2px; } .slots i { width: 20px; height: 20px; border: 2px solid var(--deep); border-radius: 5px; } .slots .full { background: var(--deep); }
+@media (max-width: 1100px) { .part, #cannot .part { grid-template-columns: 120px minmax(0, 1fr); align-items: start; } .part > :is(dl, .act) { grid-column: 2; } }
+@media (max-width: 560px) { .part, #cannot .part { grid-template-columns: 88px minmax(0, 1fr); } .part > :is(dl, .act) { grid-column: 1 / -1; } }
+@media (max-width: 20em) { .part, #cannot .part { grid-template-columns: minmax(0, 1fr); } main .part > img { max-width: 120px; } }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puffy helps you fix hospital machines</title>
+<title>Puffy helps hospital technicians repair machines</title>
 <meta name="description" content="Broken hospital equipment shows you what's wrong in 3D, guides the repair, and finds who has the part or can make it nearby.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
@@ -16,6 +16,7 @@
   <a class="brand" href="./">Puffy</a>
   <nav id="machines" aria-label="Machines"></nav>
   <p id="status" role="status"></p>
+  <a href="#fleet">All machines</a>
   <a href="#assistant">Ask Puffy</a>
 </header>
 <main>
@@ -26,6 +27,7 @@
       <p id="model-note" hidden>Simple model, not to scale</p>
     </div>
     <div class="side">
+      <p id="unit" hidden></p>
       <div id="now"></div>
       <section id="assistant" class="talk" aria-labelledby="assistant-heading">
         <div id="agent-app">
@@ -42,7 +44,7 @@
             <div data-ns-slot="settings"></div>
             <div data-ns-slot="header"></div>
           </details>
-          <h3 id="team-title">Ten agents on four sites</h3>
+          <div class="crew"><h3 id="team-title">Ten agents on four sites</h3> <button type="button" id="team-more" class="link" aria-expanded="false" aria-controls="team">Who does what</button></div>
           <ul id="team" aria-labelledby="team-title"></ul>
           <p id="browser-agent" role="status"></p>
           <div data-ns-slot="agents"></div>
@@ -50,14 +52,29 @@
       </section>
     </div>
   </section>
+  <p id="readings-note" hidden>Demo readings. Nobody has measured this machine.</p>
   <dl id="readings" aria-label="Readings"></dl>
+
+  <section class="fleet" id="fleet">
+    <h2 id="fleet-title" tabindex="-1">All machines, worst first</h2>
+    <p id="fleet-about"></p>
+    <label id="fleet-search" hidden>Find a machine <input type="search" id="fleet-find" autocomplete="off"></label>
+    <p id="fleet-none" hidden>No machine has that name.</p>
+    <ul id="fleet-list" aria-labelledby="fleet-title"></ul>
+    <button type="button" id="fleet-more" class="link" hidden></button>
+    <div class="row"><button type="button" id="fleet-own" class="plain">Use your own readings</button><button type="button" id="fleet-demo" class="plain" hidden>Back to the demo readings</button></div>
+    <h3 id="records-title" tabindex="-1"></h3>
+    <div id="records-list"></div>
+    <button type="button" id="records-more" class="link" hidden></button>
+    <div class="row" id="records-tools"><button type="button" id="records-save" class="plain">Save them as a spreadsheet</button><button type="button" id="records-delete" class="link">Delete them</button></div>
+  </section>
 
   <section class="more">
     <div>
       <h2>How Puffy knows</h2>
       <p id="rule"></p>
       <p id="source" hidden></p>
-      <p class="safety">Only a trained equipment technician should do these repairs. Never use Puffy for patient care. Every demo reading, hospital and company here is made up. The 3D machines are simplified, so always use your own machine's service manual.</p>
+      <p class="safety">Only a trained equipment technician should do these repairs. Never use Puffy for patient care. Every demo reading, hospital and company here is made up. Repairs are saved in this browser only, with the name you type. The 3D machines are simplified, so always use your own machine's service manual.</p>
     </div>
     <div id="faults">
       <h2>Try another fault</h2>
