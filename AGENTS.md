@@ -7,20 +7,26 @@ Puffy is four static websites with ten AI agents. Read [README.md](README.md) fi
 ```
 npm install
 npm start               # builds to dist/ and serves ports 8080 to 8083
-npm test                # unit tests, a few seconds
+npm test                # builds everything, then runs the unit tests
 npm run test:browser    # needs npm start running, and Chrome. Add -- "red light" to run one story
 npm run test:shops      # the same for the partner sites
 ```
 
-Run `npm run build` after a change: the tests read `dist/`, not `sites/`.
+The tests read the built files in `dist/` and `dist-tool/`, not `sites/`. `npm test` builds them for you; before a browser test, run `npm run build`.
 
-## Where things are
+## What to change, and what tests it
 
-- What is wrong with a machine, and each repair step: `sites/puffy/js/rules.js`
-- One repair and what may happen in it: `sites/puffy/js/machine.js`
-- What each agent is told and which tools it has: `sites/sites.mjs`
-- What each agent can do on the page: `sites/puffy/site-actions.js`
-- The check on AI answers: `sites/puffy/js/check.js`
+| To change | File | Tests |
+| --- | --- | --- |
+| Faults and repair steps of the oxygen machine | `sites/puffy/js/rules.js` | `tests/core.test.mjs`: the order, the limits and the safety lines. Most other wording has no test, so read it again yourself |
+| Faults and repair steps of the suction pump | `sites/puffy/js/suction.js` | `tests/core.test.mjs` |
+| What may happen in one repair | `sites/puffy/js/machine.js` | `tests/core.test.mjs` |
+| How Puffy asks another site and checks its answer (`ask`, `guard`, `vet`) | `sites/puffy/js/partners.js` | `tests/core.test.mjs` ("a lying partner cannot get past Puffy" and others), `tests/browser.mjs` |
+| What each agent is told, and its tools | `sites/sites.mjs` | `npm run test:ai -- --stand-in`; with a real model it needs an AI key |
+| What an agent can do on the page | `sites/puffy/site-actions.js` | `tests/browser.mjs` |
+| The check on AI answers | `sites/puffy/js/check.js` | `tests/core.test.mjs` |
+| The partner sites | `sites/partner/` | `tests/shops.browser.mjs` |
+| The 3D maker | `tools/machine-maker/` | `tests/tool.test.mjs`, `npm run test:tool` |
 
 ## Rules that must stay true
 

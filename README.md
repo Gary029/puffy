@@ -14,7 +14,7 @@ Puffy talks to three other live websites, each with its own agent: [Airwell Devi
 
 ## Why
 
-In 64 hospitals in one region of Ethiopia, about **1 in 4** pieces of medical equipment did not work, and oxygen machines had the most broken units: 173 of 846 ([study, 2025](https://link.springer.com/article/10.1007/s44250-025-00312-9)). Many faults are small: in a study of 27 oxygen machines in The Gambia, most were fixed for under $10 ([review, 2025](https://link.springer.com/article/10.1186/s12913-025-12315-6)). Puffy is for those: it helps a technician know what to check, and find the part.
+In 64 hospitals in one region of Ethiopia, about **1 in 4** pieces of medical equipment could not be used: 15% were broken and 9% had never been installed. Oxygen machines had the most broken units, 173 of 846 ([study, 2025](https://link.springer.com/article/10.1007/s44250-025-00312-9)). Yet most repairs are small: a study of 27 oxygen machines in The Gambia found that the majority were low-cost and needed little experience ([study, 2015](https://link.springer.com/article/10.1007/s12553-015-0094-2)). Puffy is for those: it helps a technician know what to check, and find the part.
 
 ## The idea in one example
 
@@ -22,7 +22,7 @@ An oxygen machine blows weak air. The technician opens its page and presses **Th
 
 ![The machine opened in 3D, with the blocked inlet filter in red](docs/images/fault.jpg)
 
-**1. See it.** Fixed rules, not the AI, find the likely cause: a blocked inlet filter. The first step is always the patient: move them to another oxygen source. The steps follow a real service manual and show the page number.
+**1. See it.** Fixed rules, not the AI, find the likely cause: a blocked inlet filter. The first step is always the patient: move them to another oxygen source. That step is ours. The checks and repairs after it mostly follow a real service manual, and those show its page number.
 
 **2. Find the part.** Puffy asks the three other sites, but only after the technician says yes.
 
@@ -53,7 +53,7 @@ Melati Hospital can lend a filter today. Airwell ships one in 12 days. Tiga Work
 | <img src="sites/puffy/team/manual_reader.webp" width="48" alt=""> | **Manual reader** | Puffy | Drafts a guide from a PDF manual |
 | <img src="sites/puffy/team/early_watcher.webp" width="48" alt=""> | **Early watcher** | Puffy | Says which machine may break next |
 | <img src="sites/puffy/team/record_keeper.webp" width="48" alt=""> | **Record keeper** | Puffy | Knows past repairs and faults that keep coming back |
-| <img src="sites/puffy/team/safety_checker.webp" width="48" alt=""> | **Safety checker** | Puffy | Checks a draft answer before the technician reads it |
+| <img src="sites/puffy/team/safety_checker.webp" width="48" alt=""> | **Safety checker** | Puffy | Checks a draft answer that says if a machine may be used |
 | <img src="sites/puffy/team/maker.webp" width="48" alt=""> | **Airwell** | Airwell Devices | Sells original parts |
 | <img src="sites/puffy/team/hospital.webp" width="48" alt=""> | **Melati** | Melati Hospital | Lends spare parts |
 | <img src="sites/puffy/team/workshop.webp" width="48" alt=""> | **Tiga** | Tiga Workshop | Makes simple parts, never one that touches patient air |
@@ -76,10 +76,10 @@ On [the live site](https://puffy-repair.web.app), no key needed:
 
 | Criterion | Where to look |
 | --- | --- |
-| Technological Implementation | Ten agents on four origins, on the organisers' toolkit. Puffy asks the other sites live, checks every offer in code, and refuses a [lying partner](sites/puffy/js/partners.js). Your browser's own AI agent can use all four sites through [WebMCP](sites/shared/webmcp.js) |
+| Technological Implementation | Ten agents on four origins, on the organisers' toolkit. Puffy asks the other sites live, checks each offer's part, amount and price in code, and refuses a [lying partner](sites/puffy/js/partners.js). Your browser's own AI agent can use all four sites through [WebMCP](sites/shared/webmcp.js) |
 | Design | One question first, then one step at a time beside a 3D machine drawn in code. Works on a phone and with large text. [Design rules](DESIGN.md) |
-| Potential Impact | The repair order follows a [real service manual](docs/REAL-MACHINE.md). A hospital can load its own list of machines, and other machines can be added from their manuals |
-| Quality of the Idea | The broken machine has its own website and agent, and that agent goes and finds help on other websites |
+| Potential Impact | About 1 in 4 machines [could not be used](#why) in one study. The repair order follows a [real service manual](docs/REAL-MACHINE.md). A hospital can load its own list of machines, and other machines can be added from their manuals |
+| Quality of the Idea | The broken machine has its own website and agent, and that agent goes and finds help on [other websites](#the-idea-in-one-example) |
 
 **For other sites:** [Machine Maker](tools/machine-maker/README.md) is Puffy's 3D maker as a tool of its own. An agent lists the parts, and the machine appears in 3D.
 
@@ -93,7 +93,7 @@ On [the live site](https://puffy-repair.web.app), no key needed:
 | A real AI model, 24 questions | **At most 18 of 24 right**, on 25 December with an earlier version. The new version has not been tested with a real model yet. [Every answer, with the wrong ones](docs/AI-TEST.md) |
 | A real technician | Not yet |
 
-**Known limits:** the check on AI answers looks for words, in English, so it can miss a mistake. The early warnings draw a straight line through the readings. Records stay in one browser, so two technicians do not share them. A partner's answer can show old stock; its request window counts again.
+**Known limits:** what a partner's own AI agent writes is not screened, but it cannot tick a step or put a machine back in use. The check on AI answers looks for words, in English, so it can miss a mistake. The early warnings draw a straight line through the readings. Records stay in one browser, so two technicians do not share them. A partner's answer can show old stock; its request window counts again.
 
 ## Run it yourself
 
@@ -120,12 +120,13 @@ npm run test:shops
 flowchart LR
   T([Technician]) <--> P
   subgraph S1 [Puffy's site]
-    P[Puffy] --> G[Six helper agents]
-    P & G --> C{{Fixed rules and checks}}
+    P[Puffy] --> G[Five other helpers]
+    P --> F[Parts finder]
+    P & G & F --> C{{Fixed rules and checks}}
   end
-  G -- only after a yes --> A[Airwell Devices]
-  G -- only after a yes --> H[Melati Hospital]
-  G -- only after a yes --> W[Tiga Workshop]
+  F -- only after a yes --> A[Airwell Devices]
+  F -- only after a yes --> H[Melati Hospital]
+  F -- only after a yes --> W[Tiga Workshop]
 ```
 
 | Folder | What is in it |

@@ -10,6 +10,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && node scripts/serve.mjs",
+    "pretest": "node scripts/build.mjs && node scripts/build-tool.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
     "build:tool": "node scripts/build-tool.mjs",
     "test:tool": "node tests/tool.browser.mjs",

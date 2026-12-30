@@ -11,7 +11,7 @@
 | Warns which machine may break next, with the days left | "What breaks next?" on the page, no key needed. [watch.js](../sites/puffy/js/watch.js) uses a Mann-Kendall test and a Theil-Sen line, on made-up readings |
 | Notices a fault that keeps coming back | "Has this happened before?" on the page, no key needed. [history.js](../sites/puffy/js/history.js) |
 | Checks the AI's own answers | [check.js](../sites/puffy/js/check.js) compares every finished AI answer with the page: wrong numbers, "safe to use" too early, a dose for a patient |
-| Keeps a machine out of use until measured readings pass | [machine.js](../sites/puffy/js/machine.js) and the 63 [unit tests](../tests/core.test.mjs) |
+| Keeps a machine out of use until measured readings pass | [machine.js](../sites/puffy/js/machine.js) and the 63 unit tests ([core](../tests/core.test.mjs), [3D tool](../tests/tool.test.mjs)) |
 | Works in a real browser, from fault to back in use | 20 [stories in Chrome](../tests/browser.mjs), and 10 on the [partner sites](../tests/shops.browser.mjs) |
 | Lets the AI agent in your browser use it (WebMCP) | [webmcp.js](../sites/shared/webmcp.js), and a story that runs it in Chrome |
 

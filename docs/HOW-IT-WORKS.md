@@ -3,7 +3,7 @@
 Four static sites on four origins. Puffy has seven agents: Puffy talks, the fault guide runs the repair, the parts
 finder asks the partner sites, the manual reader drafts a guide from a PDF, the early watcher follows readings over
 time, the record keeper knows past repairs and the safety checker looks for mistakes in Puffy's draft. Each has only its own tools.
-The page also checks the finished answer itself, in plain code, in case the AI skips the safety checker. The partners have one agent each. All run on the organisers' toolkit in [`vendor/agentify`](../vendor/agentify) (unchanged,
+The page also checks the finished answer itself, in plain code, in case the AI skips the safety checker. The partners have one agent each. All run on the organisers' toolkit in [`vendor/agentify`](../vendor/agentify) (copied unchanged; the build edits two lines in its own copy, see [NOTICE](../NOTICE),
 Apache-2.0). `sites/sites.mjs` describes the sites and `scripts/build.mjs` writes them to `dist/`. The 3D is
 Three.js with no downloaded models; a machine from a manual is put together from ready-made parts, not to scale.
 PDFs are read with pdf.js.
