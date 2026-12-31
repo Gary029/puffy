@@ -6,6 +6,10 @@
 
 **Try it now: [puffy-repair.web.app](https://puffy-repair.web.app)** (nothing to install, no account, no AI key)
 
+**Watch the film (1:53, with captions):**
+
+[![Watch the Puffy film on YouTube: a sad, flat Puffy beside an opened oxygen machine, with the words "Who fixes this?"](docs/images/video.jpg)](https://youtu.be/9AwMmjJZIrg)
+
 [![Tests](https://github.com/Gary029/puffy/actions/workflows/tests.yml/badge.svg)](https://github.com/Gary029/puffy/actions/workflows/tests.yml)
 
 Puffy talks to three other live websites, each with its own agent: [Airwell Devices](https://airwell-parts.web.app) (the manufacturer), [Melati Hospital](https://melati-hospital.web.app) (lends spares) and [Tiga Workshop](https://tiga-workshop.web.app) (makes simple parts). Made for the Open Agentic Web Challenge, started 23 December 2026.
