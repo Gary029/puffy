@@ -14,7 +14,7 @@ export class Library {
   static manual = null; // the PDF that is open
   static job = null; // {phase: "opening" | "reading" | "ready" | "failed", title, draft, refused, tries, note, example}
   static changed = () => {}; // the page draws itself again
-  static chat = null; // {needsKey, send, openKey}, set by site.js once the chat runs
+  static chat = null; // {needsKey, included, send, openKey}, set by site.js once the chat runs
 
   static get(id) { return Library.kits.find((k) => k.id === id); }
   static keep(guide) {
@@ -31,7 +31,7 @@ export class Library {
     const go = (choice) => { box.close(); choice(); };
     box.append(el("h2", { id: "add-title", tabIndex: -1, autofocus: true, textContent: "Add a manual" }),
       el("p", { textContent: "Puffy reads it, builds a simple 3D machine and drafts the checks. You compare each one with the manual before anyone can use it." }),
-      ...(needsKey ? [el("p", { textContent: "Reading your own manual needs an AI key. The example works without one." })] : [el("label", { className: "file" }, "Service manual, PDF", file), el("p", { className: "rule", textContent: "The file stays in this browser. The words of the pages Puffy reads go to the AI provider you chose. Leave out anything private." }), error]),
+      ...(needsKey ? [el("p", { textContent: "Reading your own manual needs an AI key. The example works without one." })] : [el("label", { className: "file" }, "Service manual, PDF", file), el("p", { className: "rule", textContent: `The file stays in this browser. The words of the pages Puffy reads ${Library.chat.included?.() ? "go to Claude, an AI made by Anthropic, through Puffy's own server" : "go to the AI provider you chose"}. Leave out anything private.` }), error]),
       el("div", { className: "row" },
         needsKey ? el("button", { type: "button", className: "main", textContent: "Add an AI key", onclick: () => go(() => Library.chat?.openKey()) })
           : el("button", { type: "button", className: "main", textContent: "Read it", onclick: () => { if (!file.files[0]) { error.textContent = "Choose a PDF first."; error.hidden = false; return; } go(() => Library.read(file.files[0])); } }),

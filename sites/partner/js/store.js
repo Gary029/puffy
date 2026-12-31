@@ -48,9 +48,9 @@ export class Store {
     if (!left) return no(SITE.none(name));
     if (quantity > left) return no(`We can supply ${left} at most.`);
     return {
-      ok: true, from: SITE.name, partId, part: part.name, quantity,
+      ok: true, from: SITE.name, partId, part: part.name, number: part.number, quantity,
       days: offer.days, ready: wait(offer.days),
-      priceEach: offer.price, total: rupiah(offer.price * quantity), terms: offer.terms,
+      priceEach: offer.price, total: rupiah(offer.price * quantity), terms: offer.terms, ...(offer.returnDays && { returnDays: offer.returnDays }),
       note: "Synthetic demo data.",
     };
   }

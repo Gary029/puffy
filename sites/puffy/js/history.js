@@ -62,11 +62,22 @@ export class History {
     if (current) count.set(current, (count.get(current) ?? 0) + 1);
     const [fault, times] = [...count].sort((a, b) => b[1] - a[1])[0] ?? []; return times >= 3 ? { fault, times, withinDays: WINDOW, advice: CAUSES[fault] ?? "Ask an engineer to look for one cause behind them." } : null;
   }
+  /** Borrowed parts that nobody has given back yet, soonest first. `part.due` came with the loan. */
+  static owed(saved = read()) {
+    return saved.flatMap((j) => j.parts.filter((p) => /^\d{4}-\d\d-\d\d$/.test(p.due) && !p.returned).map(({ name, source, reference, due }) => ({ unit: j.unit, name, source, reference, due }))).sort((a, b) => a.due.localeCompare(b.due));
+  }
+  /** Write down that a borrowed part was given back: in the records, and in a job that is still open. */
+  static giveBack(m, reference, on = new Date().toISOString().slice(0, 10)) {
+    const mark = (parts) => { for (const p of parts) if (p && reference && p.reference === reference) p.returned = on; }; mark([...m.job.parts, m.part]);
+    const all = load(OPEN, {}); if (plain(all?.jobs)) { for (const j of Object.values(all.jobs)) mark([...(Array.isArray(j?.job?.parts) ? j.job.parts : []), j?.part]); save(OPEN, all); }
+    const list = read(); for (const j of list) mark(j.parts); save(KEY, list);
+  }
+
   /** What the AI and the chat may know. No names, no partner's words. */
   static summary(m) {
-    const open = m.fault && !m.inService ? m.fault.name : null; const jobs = History.of(m.unit).filter((j) => j.id !== m.job.id || !open); // the open job is counted once, as the current one
+    const open = m.fault && !m.inService && m.currentStep?.kind !== "stop" ? m.fault.name : null; /* a job handed to an engineer is over here, so it counts as past */ const jobs = History.of(m.unit).filter((j) => j.id !== m.job.id || !open); // the open job is counted once, as the current one
     return { unit: m.unit, pastJobs: jobs.map((j) => ({ unit: j.unit, fault: j.fault, result: j.result, daysAgo: j.daysAgo, ...(j.parts?.some((p) => p.source) && { partFrom: j.parts.map((p) => p.source).filter(Boolean).join(", ") }), ...(j.checks?.some((c) => !c.passed) && { failedChecks: j.checks.filter((c) => !c.passed).length }), ...(j.demo && { demo: true }) })),
-      repeated: History.repeats(jobs, open), note: "Jobs marked demo are made up. The others were done in this browser." };
+      ...(open && { openNow: `${open}. This repair is open now and not in the list.` }), repeated: History.repeats(jobs, open), partsOwed: History.owed().map(({ unit, name, source, due }) => ({ part: name, borrowedFor: unit, from: source, giveBackBy: due })), note: "Jobs marked demo are made up. The others were done in this browser." };
   }
   /** Save the job after every change, so failed checks and unfinished repairs are kept too. */
   static follow(m) {
@@ -83,8 +94,8 @@ export function recordsCsv(list) {
   const cell = (v) => { const t = String(v ?? "").replace(/^[=+\-@\t\r]/, "'$&"); return /[",\r\n;]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t; };
   const day = (at) => { const d = new Date(at); return new Date(at - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " "); }; // the time on the clock, as on the page
   const parts = (j, key) => j.parts.map((p) => p[key] ?? "").join(" | ").replace(/^[ |]+$/, "");
-  const head = ["Machine", "Type", "Started", "Fault", "Then", "Result", "Before", "Checked", "Part", "Part number", "From", "Reference", "Price", "Terms", "Checks", "Measured by", "Demo readings", "Back in use", "Returned by"];
+  const head = ["Machine", "Type", "Started", "Fault", "Then", "Result", "Before", "Checked", "Part", "Part number", "From", "Reference", "Price", "Terms", "Checks", "Measured by", "Demo readings", "Back in use", "Returned by", "Give back by", "Given back"];
   const rows = list.map((j) => [j.unit, j.machine, day(j.at), j.fault, j.then, j.result, j.before, j.found.join(". "), ...["name", "number", "source", "reference", "total", "terms"].map((key) => parts(j, key)),
-    j.checks.map((c) => `${day(c.at)} ${c.passed ? "passed" : `failed (${c.result})`}: ${c.line}`).join(" | "), [...new Set(j.checks.map((c) => c.name))].join(", "), j.checks.some((c) => c.demo) ? "yes" : "no", j.back && day(j.back.at), j.back?.by]);
+    j.checks.map((c) => `${day(c.at)} ${c.passed ? "passed" : `failed (${c.result})`}: ${c.line}`).join(" | "), [...new Set(j.checks.map((c) => c.name))].join(", "), j.checks.some((c) => c.demo) ? "yes" : "no", j.back && day(j.back.at), j.back?.by, parts(j, "due"), parts(j, "returned")]);
   return [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 }

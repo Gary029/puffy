@@ -7,6 +7,9 @@ const refuse = (reason) => ({ ok: false, reason });
 export const OWN = "our own stores";
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o);
 
+/** The day so many days from now, as 2027-01-30, on this computer's own calendar. */
+const dayText = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
+
 /** The safety rule: a workshop never supplies a part that touches the patient's air. */
 export const canSupply = (partner, partId) => Object.hasOwn(PARTS, partId) && !(PARTS[partId].airPath && partner.kind === "workshop");
 
@@ -34,6 +37,11 @@ export class Machine {
   get place() { return this.unit === this.kit.unit ? this.kit.id : `${this.kit.id}|${this.unit}`; }
   /** Example numbers stand in for a real machine that nobody has measured. They must never look like its readings. */
   get borrowed() { return this.unit !== this.kit.unit && !this.reading.measured; }
+
+  /** Somebody measured this machine during this job. Before that, its numbers only show what the chosen fault looks like. */
+  get measured() { return this.job.checks.length > 0; }
+  /** What each reading must be to pass the check after a repair. */
+  get mustPass() { return this.kit.rows({ ...this.reading, seen: undefined, stopped: false, measured: true }).map(({ name, normal, limit = normal }) => ({ name, limit })); }
 
   /** Open a job. It keeps what a repair record needs until the next job starts. */
   newJob(reading) {
@@ -92,7 +100,11 @@ export class Machine {
   /** Nothing looks wrong, but nobody has measured the machine yet. */
   get unmeasured() { return !this.fault && !this.checked && !(this.asking && this.kit !== OXYGEN); }
   /** "Step 3 of 8": what is done, plus what is left on the way the technician is going. */
-  get count() { return { number: this.done + 1, of: this.done + this.fault.steps.length - this.step }; }
+  get count() {
+    const { steps } = this.fault; let left = 0;
+    for (let i = this.step; i >= 0 && i < steps.length && left < steps.length; left += 1) i = steps[i].goto ? steps.findIndex((s) => s.id === steps[i].goto) : i + 1;
+    return { number: this.done + 1, of: this.done + left };
+  }
   get currentStep() { return this.fault && this.step >= 0 ? this.fault.steps[this.step] : null; }
 
   startRepair() {
@@ -167,7 +179,8 @@ export class Machine {
     return this.changed();
   }
 
-  recordPart({ partId, source, reference, ready, terms, total }) {
+  /** Whether this partner may be asked for the part now. It changes nothing. */
+  checkPart(partId, source) {
     if (!this.fault?.partId) return refuse("This repair needs no part.");
     if (partId !== this.fault.partId) return refuse(`This repair needs the ${PARTS[this.fault.partId].name.toLowerCase()}.`);
     if (this.currentStep?.kind !== "part") return refuse("Finish the steps before this one first.");
@@ -175,9 +188,14 @@ export class Machine {
     // Puffy checks the partner itself. It never relies on a partner, or a model, to follow the rules.
     const partner = PARTNERS.find((p) => p.name === source);
     if (!partner) return refuse("That is not one of Puffy's partners.");
-    if (!canSupply(partner, partId)) return refuse(`${source} may not supply this part, because it touches ${PARTS[partId].touches}.`);
+    return canSupply(partner, partId) ? { ok: true } : refuse(`${source} may not supply this part, because it touches ${PARTS[partId].touches}.`);
+  }
+
+  recordPart({ partId, source, reference, ready, terms, total, returnDays }) {
+    const check = this.checkPart(partId, source); if (!check.ok) return check;
+    const partner = PARTNERS.find((p) => p.name === source);
     if (!new RegExp(`^${partner.prefix}-[A-Z0-9]{5}$`).test(reference || "")) return refuse("That is not a reference a partner gives.");
-    this.part = { source, reference, arrived: false, ...(ready && { ready }), ...(total && { total }), ...(terms && { terms }) };
+    this.part = { source, reference, arrived: false, ...(ready && { ready }), ...(total && { total }), ...(terms && { terms }), ...(returnDays && { due: dayText(returnDays) }) };
     return this.changed();
   }
 
@@ -238,16 +256,18 @@ export class Machine {
   }
 
   state() {
-    const { fault, currentStep: step } = this; const known = !this.asking && !this.reading.seen && !this.borrowed;
+    const { fault, currentStep: step } = this; const known = !this.asking && !this.reading.seen && !this.borrowed; const { measured } = this; const rows = known ? this.kit.rows(this.reading) : [];
     return {
       unit: `${this.unit}, ${this.kit.name.toLowerCase()}${this.kit.guide?.approvedBy ? " (guide made from an added manual)" : this.unit === this.kit.unit ? " (synthetic demo unit)" : ""}`,
       version: this.version,
-      readings: known ? this.kit.readings(this.reading) : "Nobody has measured the machine yet.",
+      readings: known && measured ? this.kit.readings(this.reading) : "Nobody has measured the machine yet.",
+      ...(known && !measured && fault && rows.some((r) => !r.unknown) && { exampleReadings: { note: "Made up. They only show what this fault looks like. They are not this machine's readings now, and not its last readings.", ...this.kit.readings(this.reading) } }),
+      mustPass: { note: `What each measured reading must be before the machine may go back in use. Compare the technician's own numbers with this.${this.kit === OXYGEN ? " Oxygen is stricter here than in limits, on purpose: 85% finds a fault, and 87% passes a repair. That is no contradiction." : ""}`, ...Object.fromEntries(this.mustPass.map(({ name, limit }) => [name, limit])) },
       // Each reading with its limit, so nobody has to know, or guess, what is normal.
-      ...(known && { limits: this.kit.rows(this.reading).map(({ name, value, normal, limit = normal, bad, unknown }) => ({ reading: name, now: unknown ? "not measured" : value, normal: limit, ...(!unknown && { inRange: !bad }) })) }),
+      ...(known && { limits: rows.map(({ name, value, normal, limit = normal, bad, unknown }) => ({ reading: name, now: unknown || !measured ? "not measured" : value, normal: limit, ...(!unknown && measured && { inRange: !bad }) })) }),
       ...(this.asking && { chooseProblem: Object.entries(this.kit.scenarios).map(([, s]) => s.see ?? s.label) }),
       fault: fault && {
-        id: this.faultId, name: fault.name, rule: fault.rule, why: fault.why,
+        id: this.faultId, name: fault.name, foundFrom: measured ? "measured readings" : "what the technician chose on the page, not a measurement", rule: fault.rule, why: fault.why,
         needsEngineer: fault.engineer,
         part: fault.partId && { partId: fault.partId, name: PARTS[fault.partId].name, touchesPatientAir: PARTS[fault.partId].airPath },
       },
@@ -257,7 +277,9 @@ export class Machine {
       },
       testTool: this.job.tool === null ? "not asked yet" : this.job.tool ? "at hand" : "missing, so the machine stays out of use after the repair",
       alreadyChecked: [...this.job.found],
-      lastCheck: this.job.checks.length ? { passed: this.job.checks.at(-1).passed, result: this.job.checks.at(-1).result } : null,
+      newParts: this.job.parts.map(({ name, number, source, due }) => ({ name, number, from: source, ...(due && { borrowed: true, giveBackBy: due }) })),
+      ...(!fault && this.checked && { repairDone: `${this.job.parts.length ? `The new ${this.job.parts.map((p) => p.name.toLowerCase()).join(" and ")} is fitted. ` : ""}The last check passed. No repair step is left, so give none.` }),
+      lastCheck: this.job.checks.length ? { passed: this.job.checks.at(-1).passed, result: this.job.checks.at(-1).result, ...(this.job.checks.at(-1).demo && { demo: "Demo readings. Nobody really measured." }) } : null,
       partRequest: this.part && (({ terms, ...known }) => ({ ...known, ...(terms && { terms: "The page shows them. They are the partner's own words." }) }))(this.part),
       status: this.inService ? "back in use" : this.asking ? "waiting for the technician to choose a problem on the page" : fault ? "out of use" : this.checked ? "check passed, waiting to go back in use" : "no fault found, not measured yet",
     };

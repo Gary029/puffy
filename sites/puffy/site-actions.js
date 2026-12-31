@@ -19,7 +19,7 @@ const quote = text(2000, "The sentence or table row that says this, copied word 
 export function registerActions(actions) {
   actions.register({
     name: "get_machine_state", effect: "read", inputSchema: none,
-    description: "Read the machine's readings with the normal range of each, the fault the site's rules found, the current repair step, what is already checked, any part request, the partner sites' links when a part is needed, and the version. Call it once in each turn that is about this machine: the technician can also use the page.",
+    description: "Read what was really measured, what each reading must be, the fault the site's rules found, the current repair step or that the repair is done, what is already checked, any part request, new and borrowed parts, the partner sites' links when a part is needed, and the version. Call it once in each turn that is about this machine: the technician can also use the page.",
     execute: () => ({ ...App.machine.state(), ...(App.machine.fault?.partId ? { partners: PARTNERS.map(({ name, origin }) => ({ name, link: `${origin}/` })) } : { partners: "none, because no part is needed now" }) }),
   });
   actions.register(lookUpFault({
@@ -34,7 +34,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "read_history", effect: "read", inputSchema: none,
-    description: "Read the past repairs of the machine on the page, and the fault that keeps coming back if there is one, with the site's advice.",
+    description: "Read the past repairs of the machine on the page, every borrowed part the hospital still has to give back with its date, and the fault that keeps coming back if there is one, with the site's advice.",
     execute: () => History.summary(App.machine),
   });
   actions.register({
@@ -62,6 +62,12 @@ export function registerActions(actions) {
       answer: text(20, "Only for a step that lists answers: the key of the answer that matches what the technician said they see."),
     } },
     execute: ({ stepId, answer }) => App.completeStep(stepId, answer),
+  });
+  actions.register({
+    name: "request_from_partner", effect: "irreversible",
+    description: "Only when the technician has picked a partner that offered the part, open that partner's own window to request it. The browser first shows the technician the offer and asks them. They confirm in the window, and this page saves the reference by itself. Returns the reference, or says that the window is still open.",
+    inputSchema: object(["partner"], { partner: { type: "string", enum: PARTNERS.map((p) => p.name), description: "The partner the technician picked." } }),
+    execute: ({ partner }) => App.requestByChat(partner),
   });
   actions.register({
     name: "record_part_request", effect: "write",

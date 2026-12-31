@@ -37,23 +37,29 @@ const pastRepair = (says, about) => /\bback (?:in|into|to) (?:use|service)\b/i.t
 const FINE = /\b(?:is|are|looks?|seems?|still|both) (?:\w+ )?(?:normal|fine|ok|okay|healthy|acceptable|(?:with)?in (?:the )?(?:normal )?range)\b/i;
 const NO_LIMIT = /\b(?:no|without an?|(?:not|n['\u2019]t) (?:give|have|list|show|say|set) an?y?) (?:\w+ )?(?:limits?|normal range|threshold)\b/i;
 
+const SAYS_EXAMPLE = /\b(?:examples?|demo|typical\w*|made[- ]up|not (?:been )?measured|(?:nobody|no one|no-one) (?:has )?(?:yet )?measured)\b/i;
+
 /**
  * :param text: The answer, as the technician would read it.
  * :param state: What Machine.state() gives.
  * :param known: Other text from the site's own rules that the answer may quote numbers from.
+ * :param said: What the technician typed. The answer may repeat their numbers.
  * :return: {ok, checked, problems: [{says, why}]}
  */
-export function checkAnswer(text, state, known = "") {
-  const facts = [...numbers(JSON.stringify(state)), ...numbers(known),
+export function checkAnswer(text, state, known = "", said = "") {
+  const facts = [...numbers(JSON.stringify(state)), ...numbers(known), ...numbers(said),
     ...[["%", LIMITS.purityLow], ["kpa", LIMITS.pressureLow], ["kpa", LIMITS.pressureHigh], ["°c", LIMITS.tempHigh]].map(([unit, value]) => ({ unit, value }))];
   // "31 to 38 kPa" and "2.1 L/min of 5 set" name two numbers with one unit
   for (const m of JSON.stringify(state).matchAll(/(\d+(?:\.\d+)?) L\/min of (\d+(?:\.\d+)?) set/g)) facts.push({ unit: "l/min", value: Number(m[2]) });
+  // Example numbers count as this machine's only after someone measured them. A number the technician typed, or a limit, is not one of them.
+  const real = [...numbers(JSON.stringify({ ...state, exampleReadings: undefined })), ...numbers(said)]; const example = state.exampleReadings ? numbers(JSON.stringify(state.exampleReadings)).filter((e) => !real.some((f) => f.unit === e.unit && Math.abs(f.value - e.value) < 0.051)) : [];
   const problems = []; const add = (says, why) => { if (!problems.some((p) => p.why === why)) problems.push({ says: says.slice(0, 160), why }); };
   const list = sentences(String(text)); let checked = 0; const about = /\b\d+ days? ago\b/i.test(text); // the answer lists past repairs
   for (const says of list) {
     if (/\b(give|set|need|get|put)\b.{0,40}\bpatients?\b|\bpatients?\b.{0,40}\b(needs?|should get|gets?|requires?)\b/i.test(says) && numbers(says).some((n) => n.unit === "l/min") && !NOT.test(says)) add(says, "It says how much oxygen a patient should get. Only clinical staff decide that.");
     for (const { value, unit, words } of numbers(says)) { checked += 1; if (!facts.some((f) => f.unit === unit && Math.abs(f.value - value) < 0.051)) add(says, `The page has no "${words}". Read the number on the page.`); }
     if (state.status !== "back in use" && !pastRepair(says, about) && promises(says)) { checked += 1; if (state.status !== "check passed, waiting to go back in use") add(says, "The machine has not passed its check, so it stays out of use."); }
+    if (example.length && !SAYS_EXAMPLE.test(text)) for (const { value, unit, words } of numbers(says)) if (example.some((e) => e.unit === unit && Math.abs(e.value - value) < 0.051)) { checked += 1; add(says, `"${words}" is only an example of this fault. Nobody has measured this machine yet.`); }
     for (const { reading, now, normal, inRange } of state.limits ?? []) {
       const [own] = numbers(now); const names = reading === "Heat" ? /\b(heat|temperature|hot|warm)/i : new RegExp(`\\b${reading.split(" ").at(-1)}`, "i");
       if (NO_LIMIT.test(says) && names.test(says)) { checked += 1; add(says, `The page does give a limit. ${reading} should be ${normal}.`); }

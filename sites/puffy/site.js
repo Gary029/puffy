@@ -3,6 +3,7 @@ import { App } from "./js/app.js";
 import { $, chatIsReady, Clicks, el } from "./js/dom.js";
 import { Partners } from "./js/partners.js";
 import { PARTNERS } from "./js/config.js";
+import { PARTS } from "./js/parts.js";
 import { Library } from "./js/library.js";
 import { IncludedAI } from "./js/included-ai.js";
 import { History } from "./js/history.js";
@@ -15,6 +16,7 @@ AssistantMount.DIALOGS = {
   start_repair: { title: "Start the repair?", sentence: "Puffy then guides you one step at a time. The first step is for the patient.", confirm: "Start the repair", decline: "Not now" },
   // Another site's reply could talk the model into ticking off a safety step. Only a person can.
   complete_step: { title: "Is this step done?", sentence: "Only confirm it if you have done it on the machine.", confirm: "Yes, it is done", decline: "Not yet" },
+  request_from_partner: { title: "Open the request window?", sentence: "The partner's own window opens. Nothing is requested until you confirm it there.", confirm: "Open the window", decline: "Not now" },
   return_to_use: {
     title: "Put the machine back in use?",
     sentence: "Staff will see this unit as ready for patients. Only a technician who checked the repair should do this.",
@@ -30,6 +32,11 @@ AssistantMount.reviewDetails = (action, args) => {
     const seen = App.machine.currentStep?.answers?.[args.answer]?.label;
     return check.ok ? { Step: App.machine.currentStep.text, ...(seen && { "You saw": seen }) } : { refusal: check.reason };
   }
+  if (action === "request_from_partner") {
+    const no = App.whyNotRequest(args.partner); if (no) return { refusal: no };
+    const { partId } = App.machine.fault; const offer = Partners.offers.get(`${PARTNERS.find((p) => p.name === args.partner).id}|${partId}|1`);
+    return { Part: `1 ${PARTS[partId].name.toLowerCase()}, ${PARTS[partId].number}`, From: args.partner, Ready: offer.ready, Price: offer.total, Terms: offer.terms };
+  }
   if (action !== "return_to_use") return {};
   const check = App.machine.checkReturn(args.expectedVersion);
   if (!check.ok) return { refusal: check.reason };
@@ -38,7 +45,7 @@ AssistantMount.reviewDetails = (action, args) => {
 
 const TITLES = {
   get_machine_state: "Read the machine", look_up_fault: "Look up a fault", read_trends: "Look for early warnings", read_history: "Read past repairs", check_answer: "Check an answer", show_inside: "Show the inside", start_repair: "Start the repair",
-  complete_step: "Mark a step done", record_part_request: "Save a part request", return_to_use: "Put back in use",
+  complete_step: "Mark a step done", request_from_partner: "Request a part", record_part_request: "Save a part request", return_to_use: "Put back in use",
 };
 
 /** Answers to the ready questions without an AI key. They come from the page's own rules and from the partner sites, and say so. */
@@ -61,7 +68,7 @@ class Quick {
     if (Library.job) { Quick.say("A new guide is open. Use it or throw it away first.", end[1]); return; }
     if (question === "Has this happened before?") { Quick.say(...Quick.past(), ...end); return; }
     if (!fault) { Quick.say(m.asking ? "First choose what the machine does. Then Puffy knows what to check." : "Puffy sees no fault now.", ...end); return; }
-    if (question === "What's wrong?") { Quick.say(`${fault.headline} ${fault.why}`, fault.rule, ...end); return; }
+    if (question === "What's wrong?") { Quick.say(`${fault.headline} ${fault.why}`, App.ruleText(), ...end); return; }
     if (question === "Show me the part") {
       const shows = m.kit.guide && m.currentStep ? m.currentStep.shows : fault.shows; App.look(Boolean(shows) && App.isInside(shows));
       Quick.say(!App.labelText ? "There is no single part to show at this point." : `${App.no3d ? "The 3D view could not start here. The part is" : "It is marked in red"}: ${App.labelText.toLowerCase()}.`, ...end); return;
@@ -146,7 +153,8 @@ class Talk {
     Quick.start();
     Talk.team();
     const openKey = () => { model.open = true; model.scrollIntoView({ block: "center" }); app.querySelector("#ns-key").focus(); };
-    Library.chat = { needsKey: () => !ownKey(), openKey, send: (text) => { Quick.clear(); send(text); } };
+    App.said = () => [...app.querySelectorAll("#ns-msgs > .ns-msg.user")].map((n) => n.innerText).join(" ");
+    Library.chat = { needsKey, included: () => !ownKey() && IncludedAI.available, openKey, send: (text) => { Quick.clear(); send(text); } };
     const bar = app.querySelector(".ns-inputbar"); const messages = app.querySelector("#ns-msgs");
     const follow = () => {
       const busy = bar.dataset.turnActive === "true";

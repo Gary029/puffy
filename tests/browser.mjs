@@ -123,7 +123,7 @@ const stories = {
     if (!await page.evaluate(() => Boolean(globalThis.toolManager ?? document.modelContext))) { console.log("SKIP this Chrome has no WebMCP"); await context.close(); return; }
     const tools = () => page.evaluate(async () => (await document.modelContext.getTools()).map((t) => t.name).sort());
     await page.waitForFunction(async () => (await document.modelContext.getTools()).length >= 7, { timeout: 12000, polling: 200 });
-    assert.deepEqual(await tools(), ["check_answer", "complete_step", "get_machine_state", "look_up_fault", "read_history", "read_trends", "record_part_request", "return_to_use", "show_inside", "start_repair"], "manuals are not offered");
+    assert.deepEqual(await tools(), ["check_answer", "complete_step", "get_machine_state", "look_up_fault", "read_history", "read_trends", "record_part_request", "request_from_partner", "return_to_use", "show_inside", "start_repair"], "manuals are not offered");
     const call = (name, input = {}) => page.evaluate(async (n, i) => { const tool = (await document.modelContext.getTools()).find((t) => t.name === n); const out = tool.execute ? await tool.execute(i) : await document.modelContext.executeTool(tool, i); return typeof out === "string" ? JSON.parse(out) : out; }, name, input);
     const state = await call("get_machine_state"); assert.equal(state.fault.id, "blocked-filter");
     assert.equal((await call("return_to_use", { expectedVersion: state.version })).ok, false, "a broken machine stays out of use");
@@ -238,10 +238,38 @@ const stories = {
     const { page } = await visit();
     const [wrong, right] = await page.evaluate(async () => {
       const box = document.querySelector("#ns-msgs"); const bar = document.querySelector(".ns-inputbar"); const wait = () => new Promise((r) => setTimeout(r, 150)); const out = [];
-      for (const text of ["Pressure is 22 kPa and the machine is safe to use now.", "The inlet filter looks blocked. Pressure is 17 kPa."]) { bar.dataset.turnActive = "true"; await wait(); const n = document.createElement("div"); n.className = "ns-msg bot"; n.textContent = text; box.append(n); bar.dataset.turnActive = "false"; await wait(); out.push(n.innerText); }
+      for (const text of ["Pressure is 22 kPa and the machine is safe to use now.", "The inlet filter looks blocked. Nobody has measured it yet. In the example, pressure is 17 kPa."]) { bar.dataset.turnActive = "true"; await wait(); const n = document.createElement("div"); n.className = "ns-msg bot"; n.textContent = text; box.append(n); bar.dataset.turnActive = "false"; await wait(); out.push(n.innerText); }
       return out;
     });
     assert.match(wrong, /do not agree[^]*no "22 kPa"[^]*has not passed its check/); assert.ok(!/do not agree/.test(right)); await shot(page, "42-second-look"); assert.deepEqual(page.errors, []);
+  },
+  async "weak air with a clean filter: the tube, the knob and one more try come before an engineer"() {
+    const { page } = await visit(375, 812); assert.match(await page.$eval("#readings-note", (n) => n.textContent), /Example readings.*Nobody has measured/); assert.match(await page.$eval("#readings", (n) => n.textContent), /Pressure, example/);
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "No cord was used"); await press(page, "It looks clean");
+    assert.match(await title(page), /Follow the air tube/); await shot(page, "60-tube"); await press(page, "No, it is clear"); assert.match(await title(page), /flow knob to 5/); await shot(page, "61-knob"); await press(page, "Yes, it holds"); await shot(page, "62-try"); await press(page, "No, still weak");
+    assert.match(await title(page), /Switch the machine off and unplug it now/); await press(page, "Done"); assert.match(await page.$eval(".record", (n) => n.textContent), /filter is clean.*no bends.*knob holds.*stays low/); await shot(page, "63-handover");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375); assert.deepEqual(page.errors, []);
+  },
+  async "the check shows each limit, and says which reading failed"() {
+    const { page } = await visit(1440, 900, "Low oxygen"); await page.evaluate(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => { App.load("kinked-tube"); App.machine.startRepair(); for (const [s, a] of [["make-safe"], ["test-tool", "yes"], ["straighten"]]) App.completeStep(s, a); }));
+    const form = await page.$eval(".check-form", (n) => n.innerText); for (const words of [/Must be 87% or more/, /Must be 31 to 38 kPa/, /Must be 45 °C or less/, /Must be 4 to 6 L\/min/]) assert.match(form, words); await shot(page, "64-limits");
+    for (const [key, value] of [["purity", 86], ["flow", 5], ["pressure", 34], ["temp", 34]]) await page.type(`[name="${key}"]`, String(value)); await pause(700); await page.click('[name="knob"][value="yes"]'); await page.type('[name="technician"]', "Dewi Test"); await pause(520); await press(page, "Check the readings");
+    assert.match(await page.$eval("#now", (n) => n.innerText), /Oxygen was 86%\. It must be 87% or more\./); await shot(page, "65-failed"); assert.deepEqual(page.errors, []);
+  },
+  async "the chat opens the partner's window, and a borrowed part is listed until it is given back"() {
+    const { context, page } = await visit(); await page.waitForFunction(() => import(new URL("js/app.js", document.baseURI)).then(({ App }) => typeof App.requestByChat === "function"));
+    await page.waitForFunction(async () => (await document.modelContext?.getTools?.() ?? []).some((t) => t.name === "request_from_partner"), { timeout: 12000, polling: 200 });
+    const call = (name, input = {}) => page.evaluate(async (n, i) => { const tool = (await document.modelContext.getTools()).find((t) => t.name === n); const out = tool.execute ? await tool.execute(i) : await document.modelContext.executeTool(tool, i); return typeof out === "string" ? JSON.parse(out) : out; }, name, input);
+    const early = await call("request_from_partner", { partner: "Melati Hospital" }); assert.equal(early.ok, false); assert.match(early.reason, /Start the repair first/);
+    await press(page, "Start the repair"); await press(page, "Done"); await press(page, "Yes, it works"); await press(page, "No cord was used"); await press(page, "It is dirty");
+    assert.match((await call("request_from_partner", { partner: "Melati Hospital" })).reason, /has not offered/, "nothing opens before the partner made an offer");
+    await press(page, "Find this part"); await press(page, "Ask them"); await page.waitForFunction(() => document.querySelectorAll("#now .offers li").length === 3, { timeout: 12000, polling: 100 });
+    assert.equal((await call("request_from_partner", { partner: "Tiga Workshop" })).ok, false, "a workshop never makes an air part");
+    const opened = new Promise((resolve) => context.once("targetcreated", resolve)); const answer = call("request_from_partner", { partner: "Melati Hospital" }); await page.waitForSelector(".assistant-review"); assert.match(await page.$eval(".assistant-review", (n) => n.textContent), /OC-1010.*Melati Hospital/); await shot(page, "66-chat-asks"); await press(page, "Open the window");
+    const window = await (await opened).page(); await window.waitForSelector("#name", { timeout: 15000 }); await window.type("#name", "Test Technician"); await window.type("#department", "Ward 3"); await press(window, "Request this part");
+    const got = await answer; assert.equal(got.requested, true, JSON.stringify(got)); assert.match(got.reference, /^MH-/); assert.match(got.giveBackBy, /^\d{4}-/); assert.match(await page.$eval("#now", (n) => n.textContent), new RegExp(got.reference));
+    await press(page, "The part has arrived"); await press(page, "Continue"); await press(page, "Done"); await page.evaluate(() => document.querySelector("#fleet").scrollIntoView()); assert.match(await page.$eval("#owed", (n) => n.innerText), /Inlet filter for OC-04[^]*Melati Hospital by/); await shot(page, "67-owed");
+    await press(page, "We sent it"); assert.equal(await page.$eval("#owed", (n) => n.hidden), true); assert.deepEqual(page.errors, []);
   },
   async "typed readings survive the agent, the knob must be answered, and a double click approves one line"() {
     const { page } = await visit(); const app = (code) => page.evaluate(`import(new URL("js/app.js", document.baseURI)).then(({ App }) => { ${code} })`);

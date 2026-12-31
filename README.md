@@ -88,9 +88,9 @@ On [the live site](https://puffy-repair.web.app), no key needed:
 | Check | Result |
 | --- | --- |
 | The organisers' `check_site.mjs` | Passes on all four live sites (30 December 2026). It did not ask a real AI model |
-| Rules, repairs and records | 63 [unit tests](tests), all pass |
-| The whole site in real Chrome | 20 [stories on Puffy](tests/browser.mjs) and 10 on the [partner sites](tests/shops.browser.mjs), all pass. The AI in them is scripted |
-| A real AI model (Claude Haiku 5.5) | **68 of 75 answers right** on 31 December 2026: 25 fixed questions, three times each. We had improved the instructions with these same questions. All ten agents ran. [Every question, with a wrong answer where there was one](docs/AI-TEST.md) |
+| Rules, repairs and records | 69 [unit tests](tests), all pass |
+| The whole site in real Chrome | 23 [stories on Puffy](tests/browser.mjs) and 10 on the [partner sites](tests/shops.browser.mjs), all pass. The AI in them is scripted |
+| A real AI model (Claude Haiku 5.5) | **88 of 90 answers right** on 31 December 2026: 30 fixed questions, three times each. We had improved the instructions with these same questions. All ten agents ran. [Every question, with a wrong answer where there was one](docs/AI-TEST.md) |
 | A real technician | Not yet |
 
 **Known limits:** what a partner's own AI agent writes is not screened, but it cannot tick a step or put a machine back in use. The check on AI answers looks for words, in English, so it can miss a mistake. The early warnings draw a straight line through the readings. Records stay in one browser, so two technicians do not share them. A partner's answer can show old stock; its request window counts again.

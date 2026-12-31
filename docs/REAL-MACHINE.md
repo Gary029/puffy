@@ -23,7 +23,8 @@ We copied facts, not drawings. This project is not connected to or endorsed by t
 | After a repair the oxygen must reach 87% | 87 to 95.6% at 0.5 to 5 L/min | 8 |
 | Weak air or low oxygen: plug it straight into the wall | Low voltage at the outlet is a listed cause, and extension cords are not allowed | 8, 18, 19 |
 | Too hot: keep it 8 cm from walls and off thick carpet, and wash the cabinet filter. If it stays hot, an engineer | The "overheats" list. It says 7.62 cm; we round up. The fan, heat exchanger and compressor come next | 9, 21 |
-| Low pressure: look at the inlet filter first, then suspect a leak | The inlet filter is the first cause listed, then leaks | 18 |
+| Low pressure: look at the inlet filter first, and suspect a leak only when the outside checks find nothing | The inlet filter is the first cause listed, then leaks | 18 |
+| Weak air with a clean filter: look for a bend or water in the air tube, then try the knob | A kinked or blocked tube is a listed cause. The order, the knob and one more try are ours | 20 |
 | A leak is an engineer's job | Leak test, and fittings behind the control panel | 53, 76 |
 | A bent tube cuts the flow while the pressure stays normal | Our reasoning: the regulator holds the outlet pressure | 12 |
 

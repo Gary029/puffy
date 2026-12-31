@@ -32,6 +32,11 @@ const stories = {
     const page = await visit(); await page.evaluate(() => [...document.querySelectorAll("#questions button")].find((b) => b.textContent === "What's wrong?").click());
     await page.waitForFunction(() => /No AI used/.test(document.querySelector("#quick").textContent)); assert.equal(page.asked.length, 0);
   },
+  async "a hospital's own manual can be read without a key, and says where the words go"() {
+    const page = await visit(); const press = (t) => page.evaluate((w) => [...document.querySelectorAll("button")].find((b) => b.textContent === w && b.offsetParent).click(), t); await press("Add a manual"); await page.waitForSelector("#manual-file");
+    const words = await page.$eval("dialog[open]", (n) => n.innerText); assert.doesNotMatch(words, /needs an AI key/); assert.match(words, /go to Claude.*Puffy's own server/);
+    await new Promise((r) => setTimeout(r, 600)); await (await page.$("#manual-file")).uploadFile("sites/puffy/samples/embun-n1-manual.pdf"); await press("Read it"); for (let i = 0; i < 60 && !page.asked.length; i += 1) await new Promise((r) => setTimeout(r, 200)); assert.ok(page.asked.length, "the manual goes to the included AI"); assert.deepEqual(page.errors, []);
+  },
   async "when Claude refuses, the visitor gets plain words and not the provider's"() {
     const page = await visit(); await ask(page, "PROVIDER DOWN"); await chat(page, "not answering now"); assert.doesNotMatch(await page.$eval("#ns-msgs", (n) => n.innerText), /private words/);
   },

@@ -44,6 +44,13 @@ const NEW_FILTER = { id: "get-part", kind: "part", text: "Pull the old filter ou
 /** A step that asks what the technician sees. The answer decides where the guide goes next: a later step, or another fault. */
 const LOOK = (clean) => ({ id: "look-filter", kind: "look", text: "Take the filter panel off the back. How does the inlet filter look?", cite: CITE(26), answers: {
   dirty: { label: "It is dirty", found: "The inlet filter was dirty" }, clean: { label: "It looks clean", found: "The inlet filter is clean", ...clean } } });
+// A clean filter is not the end: the tube, the knob and one more try come before an engineer. All are outside the case. Tube before knob is our own order.
+const LOOK_TUBE = { id: "look-tube", kind: "look", shows: "tube", label: "Air tube", text: "Follow the air tube from end to end. Is it bent, or is there water in it?", cite: CITE(20), answers: {
+  clear: { label: "No, it is clear", found: "The tube has no bends or water in it" }, bent: { label: "Yes. I fixed it", found: "The tube was bent or had water in it, and that is fixed" } } };
+const LOOK_KNOB = { id: "look-knob", kind: "look", shows: "knob", label: "Flow knob", text: "Turn the flow knob to 5. Does it hold there?", answers: {
+  holds: { label: "Yes, it holds", found: "The flow knob holds its setting" }, slips: { label: "No, it slips", found: "The flow knob slips", fault: "broken-knob" } } };
+const TRY_AGAIN = { id: "feel-air", kind: "look", shows: "outlet", label: "Outlet", text: "Put the filter and the panel back. Plug the machine straight into the wall, switch it on and look at the flow meter. Does it reach 5 L/min?", answers: {
+  strong: { label: "Yes, it does now", found: "The flow reaches 5 L/min again" }, weak: { label: "No, still weak", found: "The flow stays low with a clean filter, a clear tube and a good knob", fault: "possible-leak" } } };
 const TOOL = { id: "test-tool", kind: "look", text: "Do you have a working oxygen analyser and pressure gauge?", answers: HAS_TOOL };
 const HAND_OVER = [SAFE, { id: "call-engineer", kind: "stop", text: "Hand it to someone trained to open this model. This part is not one to do from a guide." }];
 const HAND_OVER_NOW = [SAFE, OFF, HAND_OVER[1]]; // it was plugged in for the last check
@@ -126,10 +133,10 @@ export const FAULTS = {
     name: "Blocked inlet filter", headline: "The filter looks blocked.", shows: "filter", partId: "inlet-filter", engineer: false,
     rule: `Flow is low and pressure is below ${LIMITS.pressureLow} kPa. A dirty inlet filter is the first thing to check.`,
     why: "Dust gets stuck in it, so very little air comes through.",
-    steps: [SAFE, TOOL, CORD, LOOK({ fault: "possible-leak" }), NEW_FILTER, FIT, TEST],
+    steps: [SAFE, TOOL, CORD, LOOK({ goto: "look-tube" }), NEW_FILTER, { ...FIT, goto: "check-again" }, LOOK_TUBE, LOOK_KNOB, TRY_AGAIN, TEST],
   },
   "possible-leak": {
-    name: "Possible leak", headline: "The machine may be leaking air.", shows: "outlet", partId: null, engineer: true, steps: HAND_OVER,
+    name: "Possible leak", headline: "The machine may be leaking air.", shows: "outlet", partId: null, engineer: true, steps: HAND_OVER_NOW,
     rule: `Flow is low and pressure is below ${LIMITS.pressureLow} kPa, but the inlet filter is clean or new.`,
     why: "Air seems to escape before it reaches the tube. The joints are behind the control panel, so an engineer has to run a leak test.",
   },

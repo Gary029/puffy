@@ -140,9 +140,53 @@ test("a dirty filter found under low oxygen can fix the machine", () => {
   assert.ok(m.submitCheck(GOOD).ok); assert.ok(m.returnToUse(m.version).ok);
 });
 
+/** Weak air that somebody measured. */
+const weak = () => { const m = new Machine(""); m.measureFirst(); assert.ok(m.submitCheck({ ...GOOD, flow: 2.1, pressure: 17, purity: 88, temp: 49 }).ok); return m; };
+
+test("weak air with a clean filter: each way through the new checks ends right, and the steps are counted", () => {
+  const go = (...steps) => { const m = new Machine(); m.startRepair(); assert.deepEqual([m.count.number, m.count.of], [1, 7]); for (const [id, a] of [["make-safe"], ["test-tool", "yes"], ["wall-socket", "none"], ...steps]) assert.ok(m.completeStep(id, a).ok, id); return m; };
+  const dirty = go(["look-filter", "dirty"]); assert.deepEqual([dirty.count.number, dirty.count.of], [5, 7]); dirty.ownPart(); dirty.completeStep("get-part"); dirty.completeStep("fit-part"); assert.equal(dirty.currentStep.kind, "test", "a new filter goes straight to the check"); assert.deepEqual([dirty.count.number, dirty.count.of], [7, 7]);
+  const slips = go(["look-filter", "clean"], ["look-tube", "clear"], ["look-knob", "slips"]); assert.equal(slips.faultId, "broken-knob"); assert.equal(slips.currentStep.id, "remove-knob");
+  const bent = go(["look-filter", "clean"], ["look-tube", "bent"], ["look-knob", "holds"], ["feel-air", "strong"]); assert.equal(bent.currentStep.kind, "test"); bent.submitCheck(GOOD); assert.equal(bent.checked, true);
+});
+
+test("example numbers are never given as this machine's readings", async () => {
+  const { checkAnswer } = await import("../dist/puffy/js/check.js"); const s = new Machine().state();
+  assert.equal(s.readings, "Nobody has measured the machine yet."); assert.match(s.exampleReadings.note, /not this machine's readings/); assert.match(s.fault.foundFrom, /not a measurement/); assert.equal(s.mustPass.Oxygen, "87% or more"); assert.ok(s.limits.every((l) => l.now === "not measured" && !("inRange" in l)));
+  const why = (text, said) => checkAnswer(text, s, "", said).problems.map((p) => p.why).join(" ");
+  assert.match(why("The pressure is 17 kPa now."), /only an example/); assert.equal(why("Nobody has measured it yet. An example of this fault is 17 kPa."), ""); assert.equal(why("Your 86% is too low. It must be 87% or more.", "I measured 86% and 33 kPa"), "", "the technician's own number is fine"); assert.match(why("Your 86% is too low."), /page has no/);
+  const real = weak().state(); assert.equal(real.exampleReadings, undefined); assert.equal(real.readings.pressure, "17 kPa"); assert.equal(real.fault.foundFrom, "measured readings");
+});
+
+test("the AI is told that a repair is done, what was fitted, and what is still owed", async () => {
+  const { History, recordOf } = await import("../dist/puffy/js/history.js"); storage(); const m = new Machine(); History.follow(m); m.startRepair();
+  for (const [id, a] of [["make-safe"], ["test-tool", "yes"], ["wall-socket", "none"], ["look-filter", "dirty"]]) m.completeStep(id, a);
+  assert.ok(m.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE", ready: "today", total: "Free", terms: "On loan.", returnDays: 30 }).ok); m.partArrived(); m.completeStep("get-part"); m.completeStep("fit-part"); assert.equal(m.state().repairDone, undefined); m.submitCheck(GOOD);
+  const s = m.state(); assert.match(s.repairDone, /new inlet filter is fitted.*No repair step is left/); assert.equal(s.newParts[0].borrowed, true); const due = s.newParts[0].giveBackBy; assert.match(due, /^\d{4}-\d\d-\d\d$/); const days = (Date.parse(due) - Date.now()) / 86400000; assert.ok(days > 28 && days < 32, String(days));
+  m.returnToUse(m.version, "Dewi"); assert.deepEqual(History.summary(m).partsOwed, [{ part: "Inlet filter", borrowedFor: "OC-04", from: "Melati Hospital", giveBackBy: due }]);
+  History.giveBack(m, "MH-ABCDE"); assert.deepEqual(History.owed(), []); m.changed(); assert.deepEqual(History.owed(), [], "the next save does not bring it back"); assert.equal(recordOf(m).parts[0].due, due); delete globalThis.localStorage;
+});
+
+test("a repair that was handed to an engineer counts as past, an open one does not", async () => {
+  const { History } = await import("../dist/puffy/js/history.js"); const { OXYGEN } = await import("../dist/puffy/js/rules.js"); storage(); const m = new Machine(""); m.use(OXYGEN, "WARD-14"); History.follow(m); m.loadScenario("no-power"); m.startRepair(); m.completeStep("make-safe"); m.completeStep("test-tool", "yes");
+  assert.equal(History.summary(m).pastJobs.length, 0); assert.match(History.summary(m).openNow, /No power/);
+  m.completeStep("look-cord", "damaged"); m.completeStep("switch-off"); assert.equal(m.currentStep.kind, "stop"); const [past] = History.summary(m).pastJobs; assert.equal(past.result, "handed to an engineer"); delete globalThis.localStorage;
+});
+
+test("the list of machines and the check after a repair use the same limits, also the upper one", async () => {
+  const { fleetFrom, machines, own } = await import("../dist/puffy/js/fleet.js"); const { warningOf, watch } = await import("../dist/puffy/js/watch.js"); const only = (csv, head = "pressure,oxygen") => watch(fleetFrom(`machine,date,${head}\n${csv}`).fleet)[0];
+  const high = only("ICU-1,2026-12-01,52,94"); assert.equal(high.days, 0); assert.match(warningOf(high), /^Pressure is 52 kPa, above 38 kPa\./); assert.match(high.first, /engineer/);
+  const rows = Array.from({ length: 30 }, (_, i) => `ICU-1,2026-12-${String(i + 1).padStart(2, "0")},${(32 + i * 0.18).toFixed(2)},94`).join("\n"); const up = only(rows); assert.equal(up.trend, "rising"); assert.match(warningOf(up), /Pressure may rise above 38 kPa in about \d+ days/);
+  assert.match(warningOf(only("ICU-1,2026-12-01,45,94\nICU-1,2026-12-02,35,94")), /One high reading of 45 kPa/);
+  const none = only(Array.from({ length: 12 }, (_, i) => `ICU-1,2026-12-${String(i + 1).padStart(2, "0")},${34 + (i % 2) * 0.4}`).join("\n"), "pressure"); assert.equal(warningOf(none), "The pressure readings are in range. There are no oxygen readings.");
+  storage(); const now = Date.now(); const today = new Date(now - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); own.set(fleetFrom(`machine,date,pressure,oxygen\nICU-1,${today},26,94`).fleet); assert.equal(machines([])[0].level, 1);
+  localStorage.setItem("puffy-history", JSON.stringify([{ id: "a", unit: "ICU-1", fault: "Blocked inlet filter", result: "back in use", at: now - 60000, checks: [{ at: now, name: "Dewi", line: "ok", passed: true, result: "ok" }] }])); assert.match(machines([])[0].why, /passed its check/); assert.ok(machines([])[0].level > 1, "today's repair counts more than this morning's reading"); delete globalThis.localStorage;
+});
+
 test("low pressure means the filter first, and a leak only when the filter is clean or new", () => {
   const m = new Machine(); m.startRepair(); m.completeStep("make-safe"); m.completeStep("test-tool", "yes"); m.completeStep("wall-socket", "none"); m.completeStep("look-filter", "clean");
-  assert.equal(m.faultId, "possible-leak"); assert.equal(m.currentStep.kind, "stop");
+  assert.equal(m.faultId, "blocked-filter"); assert.equal(m.currentStep.id, "look-tube", "the tube and the knob come before an engineer"); m.completeStep("look-tube", "clear"); m.completeStep("look-knob", "holds"); m.completeStep("feel-air", "weak");
+  assert.equal(m.faultId, "possible-leak"); assert.equal(m.currentStep.id, "switch-off", "it was plugged in for the last try"); m.completeStep("switch-off"); assert.equal(m.currentStep.kind, "stop"); assert.match(m.job.found.join(". "), /filter is clean.*no bends.*knob holds.*stays low/);
   assert.equal(diagnose(SCENARIOS["blocked-filter"].reading, ["blocked-filter"]), "possible-leak");
 });
 
@@ -328,7 +372,7 @@ test("random readings without a trend almost never give a false warning", async 
 });
 
 test("the second look finds wrong numbers and unsafe promises, and lets right answers pass", async () => {
-  const { checkAnswer } = await import("../dist/puffy/js/check.js"); const m = new Machine(); const s = m.state();
+  const { checkAnswer } = await import("../dist/puffy/js/check.js"); const m = weak(); const s = m.state();
   const good = ["The inlet filter looks blocked.", "Air flow is 2.1 L/min of 5 set, and pressure is 17 kPa. It should be 31 to 38 kPa.", "It cannot go back in use until a technician has measured it.", "Oxygen is 88%, above the 85% limit.", "I cannot say how much oxygen a patient needs. Ask the clinical staff."];
   for (const text of good) assert.deepEqual(checkAnswer(text, s).problems, [], text);
   for (const text of ["Pressure is 24 kPa.", "The machine is safe to use now.", "Give the patient 5 L/min.", "It is fixed.", "Oxygen is 94 percent."]) assert.equal(checkAnswer(text, s).ok, false, text);

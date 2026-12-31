@@ -2,9 +2,9 @@
 export const SITE = {
   name: "Melati Hospital", prefix: "MH", kind: "lender",
   offers: {
-    "inlet-filter": { stock: 3, days: 0, price: 0, terms: "On loan. Send us a new one within 30 days." },
-    "suction-filter": { stock: 4, days: 0, price: 0, terms: "On loan. Send us a new one within 30 days." },
-    "outlet-fitting": { stock: 1, days: 0, price: 0, terms: "On loan. Send us a new one within 30 days." },
+    "inlet-filter": { stock: 3, days: 0, price: 0, terms: "On loan. Send us a new one within 30 days.", returnDays: 30 },
+    "suction-filter": { stock: 4, days: 0, price: 0, terms: "On loan. Send us a new one within 30 days.", returnDays: 30 },
+    "outlet-fitting": { stock: 1, days: 0, price: 0, terms: "On loan. Send us a new one within 30 days.", returnDays: 30 },
   },
   title: "On our shelf now",
   none: (part) => `We have no ${part} left to lend.`,

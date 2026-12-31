@@ -45,7 +45,8 @@ export class MachineScene extends Studio {
 
   text(words, x, y, z, w, h, size, color, weight = 800) {
     const c = document.createElement("canvas"); c.width = w * 900; c.height = h * 900; const g = c.getContext("2d");
-    Object.assign(g, { fillStyle: color, font: `${weight} ${size * 900}px "Nunito Sans", sans-serif`, textBaseline: "middle" }); g.fillText(words, 0, c.height / 2);
+    Object.assign(g, { fillStyle: color, font: `${weight} ${size * 900}px "Nunito Sans", sans-serif`, textBaseline: "middle" }); const fit = c.width / g.measureText(words).width; if (fit < 1) g.font = `${weight} ${size * 900 * fit}px "Nunito Sans", sans-serif`; // a cut name can be another machine's name
+    g.fillText(words, 0, c.height / 2);
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
     const m = this.mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true }), x + w / 2, y, z); m.userData.flat = true; return m;
   }

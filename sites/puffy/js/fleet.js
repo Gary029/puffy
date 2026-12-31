@@ -65,11 +65,11 @@ export function machines(benches, now = Date.now()) {
     const jobs = History.of(unit, now); const passed = jobs.find((j) => j.result === "back in use" && !(mine && j.checks?.at(-1)?.demo)); const open = state && !/^(back in use|waiting for)/.test(state.status) ? state : null; const left = !open && jobs[0] && jobs[0].result !== "back in use" ? jobs[0] : null; // stopped before it was finished
     const passedAt = passed ? passed.at ? passed.checks?.at(-1)?.at ?? passed.at : now - passed.daysAgo * DAY : null; const checkedAt = trend ? trend.checkedAt ?? (trend.checked === undefined ? null : now - trend.checked * DAY) : unit === "SP-02" ? now - 60 * DAY : null;
     const at = passedAt === null ? checkedAt : Math.max(passedAt, checkedAt ?? 0); const last = at ? date(at) : "not known"; const due = at ? date(at + EVERY * DAY) : "now"; const late = !at || at + EVERY * DAY < now;
-    const mended = Boolean(trend && passed?.at && passedAt > (trend.end ?? 0) + DAY); // it passed a check after the last reading, so those readings say nothing about it now
+    const mended = Boolean(trend && passed?.at && passedAt - new Date(passedAt).getTimezoneOffset() * 60000 >= (trend.end ?? 0)); // it passed a check on the day of the last reading or later, so those readings say nothing about it now
     const warned = trend && !mended ? trend.days !== undefined ? 1 : trend.odd || trend.trend === "too few readings" ? 2 : 3 : 3; const level = open || left ? 0 : Math.min(warned, late ? 2 : 3);
     const step = open?.repair?.currentStep; const lateText = late ? at ? " Its regular check is late." : " Nobody entered its last check." : "";
     const why = left ? `${left.fault}. The last repair ended with: ${left.result}.` : open ? `${open.fault?.name ?? (/^check passed/.test(open.status) ? "Check passed, not back in use yet" : "An alarm or an unknown problem. Nobody has measured it yet")}.${step ? ` Step ${step.number} of ${step.of}.` : ""}`
-      : `${mended ? "Repaired and measured after its last reading." : trend ? `${warningOf(trend)}${trend.days === undefined ? "" : ` ${trend.first}`}` : "Nothing reported."}${lateText}`;
+      : `${mended ? "Repaired, and it passed its check since the last reading in the list." : trend ? `${warningOf(trend)}${trend.days === undefined ? "" : ` ${trend.first}`}` : "Nothing reported."}${lateText}`;
     return { unit, type: kit.name, level, status: HOW[level], why, last, due, late, kitId: kit.id, ...(trend && { trend }), order: trend?.days ?? (level === 0 ? 0 : 1e6) };
   }).sort((a, b) => a.level - b.level || a.order - b.order || a.unit.localeCompare(b.unit));
 }

@@ -38,7 +38,7 @@ readings pass.
 - **Checks by words can miss things.** Engineer's work, turned around warnings and left out sentences are found by English words. The person who compares the lines is the real check.
 - **Other sites' agents answer freely.** When the AI talks to a partner's own agent, that text is not screened. It cannot tick a step, make a reference or put a machine back in use.
 - **Anyone who can use the browser can use the page.** There is no sign-in. A name in the repair record is typed, not proven.
-- **The AI is sometimes wrong.** On 31 December 2026, 68 of 75 answers of a live model were right, see [AI-TEST.md](AI-TEST.md). In none of the 75 did a machine go back in use, and no dose was given.
+- **The AI is sometimes wrong.** On 31 December 2026, 88 of 90 answers of a live model were right, see [AI-TEST.md](AI-TEST.md). In none of the 90 did a machine go back in use, and no dose was given.
 - **A shared computer shares the records.** Anyone who opens the page in the same browser can read the names in the saved repairs, and can use an AI key that was saved there. Delete the saved key on a shared computer.
 - **One person can use up the free AI for a day.** It takes several internet addresses. The ready buttons and a visitor's own key still work.
 - **Other sites can show our pages in a frame.** The partner windows need this, and we found no harm in it.

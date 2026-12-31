@@ -14,6 +14,8 @@ export function sparkline({ values, limit, unit, reading, days }) {
 }
 
 const when = (at) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+/** 2027-01-30 as 30 Jan 2027. */
+const dayOf = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** A repair record as a list of facts. */
 export function recordView(r) {
   return el("dl", { className: "record", "aria-label": "Repair record" }, ...recordRows(r).flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]));
@@ -21,7 +23,7 @@ export function recordView(r) {
 export const recordText = (r) => recordRows(r).map(([k, v]) => `${k}: ${v}`).join("\n");
 function recordRows(r) {
   const parts = r.parts.map((p) => [`${[p.name, p.number].filter(Boolean).join(" ")}${p.source ? ` from ${p.source}` : ""}`, p.reference && `reference ${p.reference}`, p.total].filter(Boolean).join(", ")); const n = (word, i) => r.parts.length > 1 ? `${word}, ${i + 1}` : word;
-  return [["Machine", r.unit === r.machine ? r.unit : `${r.unit}, ${(r.machine ?? "").toLowerCase()}`], ["Fault", [r.fault, r.then].filter(Boolean).join(", then: ")], ["Before", r.before], ...(parts.length ? r.parts.flatMap((p, i) => [[n("Part", i), parts[i]], [n("Part terms", i), p.terms]]) : [["Part", "None"]]),
+  return [["Machine", r.unit === r.machine ? r.unit : `${r.unit}, ${(r.machine ?? "").toLowerCase()}`], ["Fault", [r.fault, r.then].filter(Boolean).join(", then: ")], ["Before", r.before], ...(parts.length ? r.parts.flatMap((p, i) => [[n("Part", i), parts[i]], [n("Part terms", i), p.terms], [n("Give back", i), p.due && (p.returned ? `sent on ${dayOf(p.returned)}` : `send a new one by ${dayOf(p.due)}`)]]) : [["Part", "None"]]),
     ...(r.found.length ? [["Checked", r.found.map((t) => t.replace(/\.$/, "")).join(". ")]] : []),
     ...r.checks.map((c, i) => [r.checks.length > 1 ? `Measured, ${i + 1}` : "Measured", `${c.passed ? "Passed" : `Failed: ${c.result.toLowerCase()}`}. ${c.line}. By ${c.name}, ${when(c.at)}${c.demo ? ". Demo readings, not a real measurement" : ""}`]),
     ["Result", r.result[0].toUpperCase() + r.result.slice(1)], ["Back in use", r.back && `${when(r.back.at)}, by ${r.back.by || "someone who gave no name"}`], ["Started", when(r.at)]].filter(([, v]) => v);
@@ -57,6 +59,9 @@ export class FleetView {
       r.trend ? sparkline(r.trend) : el("span", {}),
       el("p", { className: "dates" }, `Last check: ${r.last}. `, r.late ? el("strong", { textContent: r.due === "now" ? "Next: not planned" : `Was due: ${r.due}` }) : `Next: ${r.due}`))));
     $("#fleet-demo").hidden = !mine;
+    const owed = History.owed(); const today = new Date().toISOString().slice(0, 10); $("#owed").hidden = !owed.length;
+    $("#owed-list").replaceChildren(...owed.map((o) => el("li", {}, el("p", {}, el("b", { textContent: `${o.name} for ${o.unit}.` }), ` Send a new one to ${o.source} by `, el("strong", { textContent: dayOf(o.due) }), `.${o.due < today ? " This is late." : ""} Reference ${o.reference}.`),
+      el("button", { type: "button", className: "link", textContent: "We sent it", "aria-label": `We sent the ${o.name.toLowerCase()} to ${o.source}`, onclick: () => { History.giveBack(app.machine, o.reference); FleetView.draw(app); $("#records-title").focus(); } }))));
     const saved = History.saved().reverse(); $("#records-title").textContent = `Repairs saved in this browser: ${saved.length}`; $("#records-tools").hidden = !saved.length;
     $("#records-list").replaceChildren(...(saved.length ? (FleetView.past ? saved : saved.slice(0, FEW)).map((r) => el("details", {}, el("summary", { textContent: `${when(r.at)}: ${r.unit}, ${r.fault.toLowerCase()}, ${r.result}` }), recordView(r))) : [el("p", { textContent: "None yet. Puffy saves a repair from its first step, also when a check fails." })]));
     $("#records-more").hidden = saved.length <= FEW; $("#records-more").textContent = FleetView.past ? "Show fewer" : `Show all ${saved.length} repairs`;

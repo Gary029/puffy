@@ -120,8 +120,9 @@ export class App {
   /** The site's own second look at an AI answer. Numbers from the rules, the partners' offers and the early warnings count as known. */
   static checkAnswer(answer) {
     const m = App.machine; const draft = Library.job?.draft; const known = [draft && JSON.stringify([draft.problems, draft.test]), m.fault && [m.fault.rule, m.fault.why, ...m.fault.steps.map((s) => s.text)], Object.values(m.kit.faults).map((f) => [f.rule, ...f.steps.map((s) => s.text)]), watch(fleetNow()).map((r) => [r.odd && `${r.odd.value} ${r.measuredIn}`, `${r.now} ${r.measuredIn}`, `${r.perWeek ?? 0} ${r.measuredIn}`, `${Math.abs(r.perWeek ?? 0)} ${r.measuredIn}`, `${r.limit} ${r.measuredIn}`])];
-    return checkAnswer(answer, m.state(), known.flat(3).filter(Boolean).join(" "));
+    return checkAnswer(answer, m.state(), known.flat(3).filter(Boolean).join(" "), App.said());
   }
+  static said = () => ""; // what the technician typed in the chat, set by site.js
   /** Save a part request only if that partner's own window gave the reference. The agent cannot invent one. */
   static recordPart(args) {
     return Partners.redeem(args, (offer) => App.machine.recordPart({ ...args, ...offer }));
@@ -134,6 +135,11 @@ export class App {
     if (result.ok) $("#now-title").focus();
   }
 
+  /** The rule that found the fault. Before anyone measured, it must not sound like a measurement. */
+  static ruleText() { const m = App.machine; return m.measured || m.kit !== OXYGEN ? m.fault.rule : `This comes from what you chose, not from a measurement. The rule behind it: ${m.fault.rule}`; }
+  /** Which readings failed the last check, and what each must be. */
+  static failed() { const m = App.machine; return m.kit.rows(m.reading).filter((r) => r.bad).map(({ name, value, normal, limit = normal }) => `${name} was ${value}. It must be ${limit}.`).join(" "); }
+
   static render() {
     const m = App.machine; const { fault, currentStep: step } = m;
     for (const tab of $("#machines").children) if (tab.dataset.id) tab.setAttribute("aria-pressed", String(!Library.job && tab.dataset.id === m.kit.id));
@@ -143,7 +149,7 @@ export class App {
     $("#status").textContent = m.asking ? "Not checked yet" : m.inService ? "Back in use" : fault ? "Out of use" : m.checked ? "Check passed" : "Not measured yet";
     $("#status").dataset.state = fault ? "bad" : "good";
     for (const button of $("#examples").children) button.setAttribute("aria-pressed", String(button.dataset.id === m.faultId));
-    $("#rule").textContent = m.asking && m.kit !== OXYGEN ? "Choose what the machine does. Puffy then follows the manual's own list of causes." : m.asking || m.unmeasured ? "Fixed rules compare the readings with the limits of a real service manual. The AI only explains what they find." : fault ? fault.rule : m.kit.healthy;
+    $("#rule").textContent = m.asking && m.kit !== OXYGEN ? "Choose what the machine does. Puffy then follows the manual's own list of causes." : m.asking || m.unmeasured ? "Fixed rules compare the readings with the limits of a real service manual. The AI only explains what they find." : fault ? App.ruleText() : m.kit.healthy;
     App.renderReadings(); $("#unit").hidden = m.unit === m.kit.unit || Boolean(Library.job); $("#unit").textContent = `You are at ${m.unit}.`; document.body.classList.toggle("working", m.step >= 0);
     const now = $("#now"); now.replaceChildren();
     const title = (text) => { const h = el("h1", { id: "now-title", tabIndex: -1, textContent: text }); now.append(h); return h; };
@@ -170,6 +176,7 @@ export class App {
     } else if (m.step < 0) {
       title(fault.headline);
       if (m.job.checks.length) say(m.job.tried.length || m.job.found.length ? "The check after the repair failed, so the machine stays out of use." : "A reading is out of range, so the machine stays out of use.", "notice");
+      if (m.measured && App.failed()) say(App.failed(), "strong");
       say(fault.why);
       button(fault.engineer ? "See what to do" : "Start the repair", () => App.act(m.startRepair(), () => { App.looking = !m.kit.guide && Boolean(m.fault?.shows); }));
     } else {
@@ -238,6 +245,7 @@ export class App {
     const m = App.machine;
     say(m.kit.hint);
     const specs = m.kit.measures.map(({ key, label, unit }) => [key, unit ? `${label}, ${unit}` : label]);
+    const must = Object.fromEntries(m.mustPass.map(({ name, limit }) => [name, limit.replace(/^(\S+) (\S+) to (\S+) \2$/, "$1 to $3 $2")])); const limits = Object.fromEntries(m.kit.measures.map(({ key, label }) => [key, must[label]]));
     const inputs = Object.fromEntries(specs.map(([key]) => [key, el("input", { type: "number", step: "any", inputMode: "decimal", required: true, name: key })]));
     const name = el("input", { type: "text", name: "technician", maxLength: 80, autocomplete: "name", required: true });
     const knob = Object.fromEntries([["yes", "Yes"], ["no", "No, it slips"]].map(([value, label]) => [value, { label, input: el("input", { type: "radio", name: "knob", value }) }]));
@@ -251,7 +259,7 @@ export class App {
       if (result.ok) { App.looking = false; App.forget(); App.act(result); return; }
       const alert = now.querySelector(".form-error"); alert.textContent = result.reason; alert.hidden = false; // keep what was typed
     } },
-    el("div", { className: "measures" }, ...specs.map(([key, label]) => el("label", {}, label, inputs[key]))),
+    el("div", { className: "measures" }, ...specs.map(([key, label]) => el("label", {}, label, ...(limits[key] ? [el("small", { textContent: `Must be ${limits[key]}` })] : []), inputs[key]))),
     ...(m.kit.asksKnob ? [el("fieldset", { className: "tick" }, el("legend", { textContent: "Does the flow knob hold its setting?" }), ...Object.values(knob).map(({ label, input }) => el("label", {}, input, label)))] : []),
     el("label", {}, "Measured by", name),
     el("p", { className: "notice form-error", role: "alert", hidden: true }),
@@ -363,6 +371,23 @@ export class App {
     if (App.machine.part?.reference !== answer.reference) { App.notice = `${partner.name} confirmed reference ${String(answer.reference).slice(0, 12)}, but Puffy could not add it to this job. Contact them to cancel it.`; App.render(); }
   }
 
+  /** Why a part cannot be requested from this partner now, or "" when it can. The chat asks before it opens the window. */
+  static whyNotRequest(source) {
+    const m = App.machine; const step = m.currentStep; const partId = m.fault?.partId;
+    if (!partId) return "This repair needs no part."; if (App.pending) return `A request at ${App.pending} is still open. Finish that one first.`;
+    if (m.part) return `A part is already on its way from ${m.part.source}, reference ${m.part.reference ?? "none"}.`;
+    if (step?.kind !== "part") return step ? `The repair is not at the part yet. The current step is: ${step.text}` : "Start the repair first. The part is requested at the step that needs it.";
+    const check = m.checkPart(partId, source); if (!check.ok) return check.reason;
+    return Partners.offers.has(`${Partners.ALL.find((p) => p.name === source).id}|${partId}|1`) ? "" : `${source} has not offered this part here. Ask it first, with find_part.`;
+  }
+  /** The chat's way to the same window as the page's button. A person has just agreed, and confirms again in the partner's own window. */
+  static async requestByChat(source) {
+    const no = App.whyNotRequest(source); if (no) return { ok: false, reason: no };
+    const partner = Partners.ALL.find((p) => p.name === source); const done = App.requestFrom(partner, App.machine.fault.partId).then(() => true);
+    if (!await Promise.race([done, new Promise((r) => setTimeout(() => r(false), 25000))])) return { ok: true, requested: false, open: true, note: `The ${source} window is open and the technician still has to confirm there. Nothing is requested yet. This page saves the reference by itself.` };
+    const { part } = App.machine; return part?.source === source ? { ok: true, requested: true, from: source, reference: part.reference, ready: part.ready, price: part.total, ...(part.due && { giveBackBy: part.due }), note: "The page has saved it." } : { ok: false, reason: App.notice || "Nothing was requested." };
+  }
+
   static async confirmReturn() {
     const version = App.machine.version;
     const by = el("input", { type: "text", maxLength: 80, autocomplete: "name", value: App.machine.job.checks.at(-1)?.name ?? "" });
@@ -375,8 +400,8 @@ export class App {
     const m = App.machine;
     const mended = ["fit-part", "straighten", "check-again"].includes(m.currentStep?.id) && m.faultId === "low-oxygen" || m.currentStep?.kind === "test"; // the part is in, so nothing is marked while the technician measures
     const { guide } = m.kit; const step = m.currentStep; const drafted = Library.job && Library.job.draft;
-    const focus = Library.job || mended ? null : (guide && step ? step.shows : m.fault?.shows) ?? null;
-    App.labelText = !focus ? "" : guide ? guide.parts.find((p) => p.id === focus)?.name ?? "" : m.fault.label ?? m.fault.name;
+    const focus = Library.job || mended ? null : (guide && step ? step.shows : step?.shows ?? m.fault?.shows) ?? null;
+    App.labelText = !focus ? "" : guide ? guide.parts.find((p) => p.id === focus)?.name ?? "" : step?.shows ? step.label : m.fault.label ?? m.fault.name;
     App.scene?.sign(m.unit); App.scene?.use(drafted ? Library.job.draft : guide ?? null);
     if (Library.job) { App.scene?.set({ mood: Library.job.phase === "failed" ? "sick" : Library.job.phase === "ready" ? "happy" : "busy", open: Boolean(drafted) && Library.job.phase === "ready", focus: null }); $("#part-label").textContent = ""; return; }
     $("#part-label").textContent = App.labelText;
@@ -389,15 +414,16 @@ export class App {
     const half = label.offsetWidth / 2 + 12; const width = label.parentElement.clientWidth; // keep the words on screen
     const x = Math.min(Math.max(at.x, half), width - half);
     label.style.setProperty("--tip", `${Math.min(Math.max(at.x - x, 24 - half), half - 24)}px`);
-    label.style.setProperty("--reach", `${34 + at.reach}px`);
-    label.style.transform = `translate(${x}px, ${at.y}px) translate(-50%, calc(-100% - 40px))`;
+    const y = Math.max(at.y, label.offsetHeight + 40); // it never covers the links above the picture
+    label.style.setProperty("--reach", `${Math.max(0, 34 + at.reach - (y - at.y))}px`);
+    label.style.transform = `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 40px))`;
   }
 
   static renderReadings() {
-    const { reading: r, kit } = App.machine; const rows = Library.job || App.machine.asking || r.seen || App.machine.borrowed ? [] : kit.rows(r); $("#readings").hidden = !rows.length;
-    $("#readings-note").hidden = !rows.length || kit !== OXYGEN || Boolean(App.machine.job.measured || r.measured) || rows.every((x) => x.unknown);
+    const { reading: r, kit, measured } = App.machine; const rows = Library.job || App.machine.asking || r.seen || App.machine.borrowed ? [] : kit.rows(r); $("#readings").hidden = !rows.length;
+    $("#readings-note").textContent = measured ? "Demo readings, not a real measurement." : "Example readings for this fault. Nobody has measured this machine yet."; $("#readings-note").hidden = !rows.length || (measured && !App.machine.job.checks.at(-1).demo) || rows.every((x) => x.unknown);
     $("#readings").replaceChildren(...rows.map(({ name, value, bad, normal, but, unknown }) => el("div", { className: bad ? "bad" : "" },
-      el("dt", { textContent: name }), el("dd", {}, el("b", { textContent: unknown ? "Not measured" : value }), el("span", { textContent: unknown ? `should be ${normal}` : !bad ? normal ? `normal, ${normal}` : "normal" : but ? `but ${but}` : `should be ${normal}` })))));
+      el("dt", { textContent: measured || unknown ? name : `${name}, example` }), el("dd", {}, el("b", { textContent: unknown ? "Not measured" : value }), el("span", { textContent: unknown ? `should be ${normal}` : !bad ? normal ? `normal, ${normal}` : "normal" : but ? `but ${but}` : `should be ${normal}` })))));
     if (kit !== OXYGEN) return;
     for (const input of document.querySelectorAll("#sliders input")) {
       input.type === "checkbox" ? input.checked = r[input.name] : input.value = r[input.name];

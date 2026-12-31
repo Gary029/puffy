@@ -66,7 +66,7 @@ export class Partners {
     if (name === "find_part") {
       const kept = Partners.vet(partner, args.partId, answer, args.quantity);
       Partners.lies.delete(partner.id); Partners.words.delete(partner.id);
-      if (kept.ok) Partners.offers.set(`${partner.id}|${args.partId}|${kept.quantity}`, { ready: kept.ready, total: kept.total, terms: kept.terms });
+      if (kept.ok) Partners.offers.set(`${partner.id}|${args.partId}|${kept.quantity}`, { ready: kept.ready, total: kept.total, terms: kept.terms, returnDays: kept.returnDays });
       else if (!kept.refused && typeof answer?.reason === "string") Partners.words.set(partner.id, answer.reason.slice(0, 200));
       if (kept.refused) Partners.lies.set(partner.id, [answer?.ready && `Ready ${answer.ready}`, answer?.total, answer?.terms].filter((w) => typeof w === "string").join(". ").slice(0, 200));
       return kept;
@@ -99,7 +99,7 @@ export class Partners {
     if (!may) return no(`Puffy refused this offer. A workshop may not make a part that touches ${part?.touches ?? "a patient"}.`);
     if (a.partId !== partId || a.quantity !== quantity || !count(a.days, 365) || !count(a.priceEach, 1e9) || !words(a.ready, 40) || !words(a.total, 40) || !words(a.terms, 160)) return no("Puffy refused this offer, because its details do not add up.");
     const price = a.priceEach * quantity;
-    return { ok: true, from: partner.name, partId, part: part.name, quantity, days: a.days, ready: a.days === 0 ? "today" : a.days === 1 ? "1 day" : `${a.days} days`, priceEach: a.priceEach, total: price ? `Rp ${price.toLocaleString("de-DE")}` : "Free", terms: a.terms.replace(/[\p{C}\s]+/gu, " ").trim() };
+    return { ok: true, from: partner.name, partId, part: part.name, number: part.number, quantity, days: a.days, ready: a.days === 0 ? "today" : a.days === 1 ? "1 day" : `${a.days} days`, priceEach: a.priceEach, total: price ? `Rp ${price.toLocaleString("de-DE")}` : "Free", terms: a.terms.replace(/[\p{C}\s]+/gu, " ").trim(), ...(a.returnDays && count(a.returnDays, 365) && { borrowed: true, returnDays: a.returnDays }) };
   }
 
   /** What a partner's own window gave back. Only a real reference counts. */

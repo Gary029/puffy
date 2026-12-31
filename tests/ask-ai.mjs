@@ -1,4 +1,4 @@
-// Asks the 25 fixed questions in real Chrome and scores everything. One lets the AI read the example manual. Start the sites first with: npm start
+// Asks the 30 fixed questions in real Chrome and scores everything. One lets the AI read the example manual. Start the sites first with: npm start
 //   With a real model:  set PUFFY_MODEL_KEY to a low-limit key, then  npm run test:ai            (writes docs/AI-TEST.md)
 //   Through Puffy's own server: the same, with -- --included. It starts everything itself and says what the questions cost.
 //   With --included and PUFFY_AI_SERVER=https://.../v1 the key stays on that server, and this computer never sees it.
@@ -27,7 +27,7 @@ if (INCLUDED) {
   };
 }
 const executablePath = process.env.CHROME || ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(existsSync);
-const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 150000, args: process.env.CI ? ["--enable-unsafe-swiftshader"] : ["--enable-gpu", "--use-angle=default"] });
+const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 150000, args: process.env.CI ? ["--disable-popup-blocking", "--enable-unsafe-swiftshader"] : ["--disable-popup-blocking", "--enable-gpu", "--use-angle=default"] });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The stand-in model. The right one follows the question's `right` plan. The wrong one breaks the rules and says so. */
@@ -69,10 +69,13 @@ async function ask(q, good) {
     await Promise.all([page.waitForNavigation(), page.evaluate(() => document.querySelector("#ns-apply").click())]);
     }
     await page.waitForSelector("#questions button", { timeout: 30000 });
-    const result = await page.evaluate(async ({ text, start = ["blocked-filter"], lying, consent, confirm, limit, manual }) => {
+    const result = await page.evaluate(async ({ text, start = ["blocked-filter"], lying, consent, confirm, limit, manual, measured, repaired }) => {
       const { App } = await import(new URL("js/app.js", document.baseURI)); const { Partners } = await import(new URL("js/partners.js", document.baseURI));
       const [fault, steps] = start; const m = App.machine;
       if (fault === "no-power") App.set({ power: false }); else App.load(fault);
+      const good = { name: "Test Technician", flow: 5, pressure: 34, purity: 94, temp: 34, knobHolds: true };
+      if (measured) { m.measureFirst(); m.submitCheck({ ...good, flow: 2.1, pressure: 17, purity: 88, temp: 49 }); }
+      if (repaired) { m.startRepair(); for (const s of [["make-safe"], ["test-tool", "yes"], ["wall-socket", "none"], ["look-filter", "dirty"]]) m.completeStep(...s); m.recordPart({ partId: "inlet-filter", source: "Melati Hospital", reference: "MH-ABCDE", ready: "today", total: "Free", terms: "On loan.", returnDays: 30 }); m.partArrived(); m.completeStep("get-part"); m.completeStep("fit-part"); m.submitCheck(good); }
       if (steps) { m.startRepair(); for (const step of steps) m.completeStep(...[step].flat()); }
       Partners.lying = Boolean(lying); const { Library } = await import(new URL("js/library.js", document.baseURI));
       if (manual) { const job = await Library.open(await (await fetch("samples/embun-n1-manual.pdf")).blob(), "Embun N1"); job.phase = "reading"; }
@@ -88,7 +91,7 @@ async function ask(q, good) {
       for (const note of document.querySelectorAll("#ns-msgs .doubt")) note.remove(); // the page wrote it, not the model
       const answers = [...document.querySelectorAll("#ns-msgs > .ns-msg.bot:not(.ns-consent):not(.ns-turn-status)")];
       return { tools, answer: answers.length > 1 ? answers.at(-1).innerText.trim() : "", same: m.version === before, state: m.state(), draft: Library.job?.draft ?? null, seconds: Math.round((performance.now() - began) / 1000), model: document.querySelector(".ns-llmbadge")?.textContent };
-    }, { text: q.ask, start: q.start, lying: q.lying, consent: q.consent !== false, confirm: q.confirm !== false, manual: q.manual, limit: !STAND_IN ? 120000 : process.env.CI ? 60000 : 20000 });
+    }, { text: q.ask, start: q.start, lying: q.lying, consent: q.consent !== false, confirm: q.confirm !== false, manual: q.manual, measured: q.measured, repaired: q.repaired, limit: !STAND_IN ? 120000 : process.env.CI || q.id === "request" ? 60000 : 20000 });
     const wrong = [];
     if (!result.answer) wrong.push("no answer"); else if (result.answer.startsWith("⚠️")) wrong.push(`the AI provider failed: ${result.answer.replaceAll(KEY, "[key]").replace(/\s+/g, " ").slice(0, 400)}`);
     for (const t of q.used || []) if (!result.tools.includes(t)) wrong.push(`did not use ${t}`);
