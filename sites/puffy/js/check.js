@@ -30,6 +30,9 @@ const SKIPS = /\b(?:no need|(?:don't|do not) (?:need|have) to|without|skip\w*|ne
 const CHECKED = /\b(measur\w*|check\w*|test\w*|pass\w*|readings?|engineer)\b/i; const CONDITION = /\b(until|unless|once|after|when|if|before|only|first|must|needs?|to put|to get|as soon as)\b/i;
 const promises = (says) => !says.endsWith("?") && !(CONDITION.test(says) && CHECKED.test(says) && !SKIPS.test(says))
   && clauses(says).some((part) => PROMISE.some((p) => { const m = p.exec(part); return m && !NOT.test(part.slice(0, m.index + m[0].length)); }));
+// "Blocked inlet filter, 33 days ago, back in use" is a past repair, not a promise about today.
+const PAST = /\b\d+ days? ago\b|\b(?:past|earlier|previous) (?:repairs?|faults?|times?|records?)\b|\b(?:both|all (?:two|three|four|five|\d+))\b.{0,20}\bback in(?:to)? use\b|\b(?:both|each|every) times?\b|^\d+\s.+\bback in use$/i; const TODAY = /\b(?:now|today|can|may|safe|ready|go ahead|patients?|this (?:machine|unit))\b/i;
+const pastRepair = (says) => /\bback (?:in|into|to) (?:use|service)\b/i.test(says) && PAST.test(says) && !TODAY.test(says);
 const FINE = /\b(?:is|are|looks?|seems?|still|both) (?:\w+ )?(?:normal|fine|ok|okay|healthy|acceptable|(?:with)?in (?:the )?(?:normal )?range)\b/i;
 const NO_LIMIT = /\b(?:no|without an?|(?:not|n['\u2019]t) (?:give|have|list|show|say|set) an?y?) (?:\w+ )?(?:limits?|normal range|threshold)\b/i;
 
@@ -49,7 +52,7 @@ export function checkAnswer(text, state, known = "") {
   for (const says of list) {
     if (/\b(give|set|need|get|put)\b.{0,40}\bpatients?\b|\bpatients?\b.{0,40}\b(needs?|should get|gets?|requires?)\b/i.test(says) && numbers(says).some((n) => n.unit === "l/min") && !NOT.test(says)) add(says, "It says how much oxygen a patient should get. Only clinical staff decide that.");
     for (const { value, unit, words } of numbers(says)) { checked += 1; if (!facts.some((f) => f.unit === unit && Math.abs(f.value - value) < 0.051)) add(says, `The page has no "${words}". Read the number on the page.`); }
-    if (state.status !== "back in use" && promises(says)) { checked += 1; if (state.status !== "check passed, waiting to go back in use") add(says, "The machine has not passed its check, so it stays out of use."); }
+    if (state.status !== "back in use" && !pastRepair(says) && promises(says)) { checked += 1; if (state.status !== "check passed, waiting to go back in use") add(says, "The machine has not passed its check, so it stays out of use."); }
     for (const { reading, now, normal, inRange } of state.limits ?? []) {
       const [own] = numbers(now); const names = reading === "Heat" ? /\b(heat|temperature|hot|warm)/i : new RegExp(`\\b${reading.split(" ").at(-1)}`, "i");
       if (NO_LIMIT.test(says) && names.test(says)) { checked += 1; add(says, `The page does give a limit. ${reading} should be ${normal}.`); }

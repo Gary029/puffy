@@ -68,7 +68,7 @@ export const SITES = [
         role: "You are the parts specialist for the machine on the page. Your answer goes to Puffy, not to the technician.",
         tools: ["website_get_machine_state", "website_record_part_request"], partners: true,
         how: [
-          "- Call website_get_machine_state first, to see which part this fault needs and the partner sites' links. If no part is needed, say so and ask nobody.",
+          "- Call website_get_machine_state first, to see which part this fault needs and the partner sites' links. When the request names a part, ask about that part, also when no fault is chosen yet. Otherwise, if no part is needed, say so and ask nobody.",
           "- Ask melati_hospital, airwell_parts and tiga_workshop, each like this: \"Puffy asks: can you supply 1 inlet filter (inlet-filter)? How soon, what price, what terms?\" Ask tiga_workshop only for a part that does not touch patient air.",
           "- \"The user declined\" means that the technician on this page said no to the card. The partner was never asked. Return exactly that: the technician said no, so nobody was asked.",
           "- Compare the answers, soonest first. Say it when Puffy's site refused an offer, and never use that offer.",
