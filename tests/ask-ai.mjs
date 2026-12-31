@@ -1,6 +1,7 @@
-// Asks the 24 fixed questions in real Chrome, lets the AI read the example manual, and scores everything. Start the sites first with: npm start
+// Asks the 25 fixed questions in real Chrome and scores everything. One lets the AI read the example manual. Start the sites first with: npm start
 //   With a real model:  set PUFFY_MODEL_KEY to a low-limit key, then  npm run test:ai            (writes docs/AI-TEST.md)
 //   Through Puffy's own server: the same, with -- --included. It starts everything itself and says what the questions cost.
+//   With --included and PUFFY_AI_SERVER=https://.../v1 the key stays on that server, and this computer never sees it.
 //   Without a key:      npm run test:ai -- --stand-in    checks the scoring itself with one right and one wrong stand-in model
 // The key is typed into the local page and goes only to the model provider. It is never printed or saved here.
 // PUFFY_MODEL and PUFFY_ROUTER are optional. --runs=3 repeats every question. --only=liar,spare picks some.
@@ -10,12 +11,12 @@ import puppeteer from "puppeteer-core";
 import { QUESTIONS } from "./ai-questions.mjs";
 
 const option = (name, other) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? other;
-const STAND_IN = process.argv.includes("--stand-in"); const KEY = STAND_IN ? "scripted-test-key" : process.env.PUFFY_MODEL_KEY;
+const STAND_IN = process.argv.includes("--stand-in"); const REMOTE = process.env.PUFFY_AI_SERVER; const KEY = STAND_IN ? "scripted-test-key" : process.env.PUFFY_MODEL_KEY || (REMOTE && "kept-on-the-server");
 if (!KEY) { console.error("Set PUFFY_MODEL_KEY first, or use --stand-in to check the scoring without a model."); process.exit(2); }
 const only = option("only")?.split(","); const chosen = QUESTIONS.filter((q) => !only || only.includes(q.id));
 const RUNS = STAND_IN ? 1 : Number(option("runs", 3)); let HOME = process.env.PUFFY_URL || "http://127.0.0.1:8080/";
 // --included: the visitor has no key. The real server/worker.js adds it, on this computer.
-const INCLUDED = process.argv.includes("--included") && await (await import("./included-site.mjs")).startIncluded({ key: KEY, model: process.env.PUFFY_MODEL });
+const INCLUDED = process.argv.includes("--included") && await (await import("./included-site.mjs")).startIncluded({ key: KEY, model: process.env.PUFFY_MODEL, remote: REMOTE });
 const spent = { calls: 0, input: 0, output: 0 };
 if (INCLUDED) {
   HOME = INCLUDED.home; INCLUDED.env.METER = { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ full: "" }) }) }; const real = globalThis.fetch; // a test asks more than one visitor may
@@ -58,6 +59,7 @@ async function ask(q, good) {
   const context = await browser.createBrowserContext(); const page = await context.newPage();
   try {
     if (STAND_IN) await standIn(page, q.right, good);
+    if (REMOTE) page.on("response", async (r) => { if (r.request().method() === "POST" && r.url().startsWith(REMOTE)) { const t = await r.text().catch(() => ""); spent.calls += 1; spent.input += Number([...t.matchAll(/"prompt_tokens":(\d+)/g)].at(-1)?.[1] || 0); spent.output += Number([...t.matchAll(/"completion_tokens":(\d+)/g)].at(-1)?.[1] || 0); } });
     await page.goto(HOME); await page.waitForSelector("#questions button", { timeout: 30000 });
     await page.evaluate(() => { document.querySelector(".model").open = true; });
     if (!INCLUDED) {

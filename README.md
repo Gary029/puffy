@@ -4,7 +4,7 @@
 
 **Puffy helps hospital technicians repair a broken machine.** It asks what you see, shows the faulty part in 3D, guides the repair one step at a time, and asks other websites who has the spare part. The machine stays out of use until the measured numbers are good.
 
-**Try it now: [puffy-repair.web.app](https://puffy-repair.web.app)** (nothing to install, no account; the buttons need no AI key)
+**Try it now: [puffy-repair.web.app](https://puffy-repair.web.app)** (nothing to install, no account, no AI key)
 
 [![Tests](https://github.com/Gary029/puffy/actions/workflows/tests.yml/badge.svg)](https://github.com/Gary029/puffy/actions/workflows/tests.yml)
 
@@ -60,7 +60,7 @@ Melati Hospital can lend a filter today. Airwell ships one in 12 days. Tiga Work
 
 **The agents explain and ask. Plain code and people decide:** what is wrong, whether an offer may be used, and whether the machine may go back in use. The buttons go through the same rules, so the page also works without AI. [Who decides what](docs/HOW-IT-WORKS.md#who-decides-what).
 
-To type your own question, add your own AI key on the page. It stays in your browser and goes only to the AI provider.
+Type your own question on the live sites: Claude answers, through our small server, until 20 January 2027, with a daily limit. You can also use your own AI key. It stays in your browser and goes only to the AI provider.
 
 ## Try it in two minutes
 
@@ -90,7 +90,7 @@ On [the live site](https://puffy-repair.web.app), no key needed:
 | The organisers' `check_site.mjs` | Passes on all four live sites (30 December 2026). It did not ask a real AI model |
 | Rules, repairs and records | 63 [unit tests](tests), all pass |
 | The whole site in real Chrome | 20 [stories on Puffy](tests/browser.mjs) and 10 on the [partner sites](tests/shops.browser.mjs), all pass. The AI in them is scripted |
-| A real AI model, 24 questions | **At most 18 of 24 right**, on 25 December with an earlier version. The new version has not been tested with a real model yet. [Every answer, with the wrong ones](docs/AI-TEST.md) |
+| A real AI model (Claude Haiku 5.5) | **68 of 75 answers right** on 31 December 2026: 25 fixed questions, three times each. We had improved the instructions with these same questions. All ten agents ran. [Every question, with a wrong answer where there was one](docs/AI-TEST.md) |
 | A real technician | Not yet |
 
 **Known limits:** what a partner's own AI agent writes is not screened, but it cannot tick a step or put a machine back in use. The check on AI answers looks for words, in English, so it can miss a mistake. The early warnings draw a straight line through the readings. Records stay in one browser, so two technicians do not share them. A partner's answer can show old stock; its request window counts again.
@@ -104,7 +104,7 @@ npm install
 npm start
 ```
 
-Open http://127.0.0.1:8080. The partner sites run on ports 8081, 8082 and 8083. A question that you type needs your own AI key; everything else works without one.
+Open http://127.0.0.1:8080. The partner sites run on ports 8081, 8082 and 8083. On your own computer, a question that you type needs your own AI key; everything else works without one.
 
 To run the tests (the browser ones need Chrome, and `npm start` running in another window):
 
@@ -135,7 +135,7 @@ flowchart LR
 | [`sites/partner/`](sites/partner) | The three partner sites, made from one set of files |
 | [`sites/sites.mjs`](sites/sites.mjs) | The ten agents: their instructions and their tools |
 | [`tools/machine-maker/`](tools/machine-maker) | The 3D maker, for other sites |
-| [`server/`](server) | Optional: a small server that lets visitors ask the AI without a key. It is switched off |
+| [`server/`](server) | The small server that lets visitors of the live sites ask Claude without a key |
 | [`tests/`](tests) | Unit tests, browser stories and the AI questions |
 | [`docs/`](docs) | Features, method, sources, security and [hosting](docs/HOSTING.md) |
 | [`vendor/agentify/`](vendor/agentify) | The organisers' toolkit, copied unchanged. The build changes two lines in its own copy, see [NOTICE](NOTICE) |

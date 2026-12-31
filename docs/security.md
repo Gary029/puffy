@@ -22,7 +22,7 @@ readings pass.
 | Text from a file or a site runs as code | It is written to the page as text, never as HTML. On the hosted sites a content security policy also blocks script files from other sites. It still allows inline scripts, so writing text as text is the main protection | `dom.js`, `scripts/build.mjs` |
 | A saved guide is damaged or changed | Each guide is checked again when it is loaded. A test without a limit is not accepted | `guide.js` |
 | An AI key leaks | The key stays in the visitor's browser and goes only to the provider they chose, never to our server | the toolkit |
-| Someone spends the money behind our own AI | The small server that adds our key answers only our four sites, picks the model, cuts long answers, and stops at 120 calls a day for one visitor and 800 for everyone. A program can pretend to be our page, so the key also needs a low monthly limit at the provider. It is switched off now | `server/worker.js` |
+| Someone spends the money behind our own AI | The small server that adds our key answers only our four sites, picks the model, cuts long answers, and stops at 120 calls a day for one visitor and 800 for everyone. A program can pretend to be our page, so the key also needs a low monthly limit at the provider. The counter starts again when the server sleeps. It stops by itself after 20 January 2027 | `server/worker.js` |
 | Private details reach other sites | Only the part and the amount are sent, after a yes. What a person types in a partner's window stays there | `partners.js`, `request-window.js` |
 | The AI gives a wrong number or says the machine is safe too early | The page compares the finished answer with its own facts and shows what does not match. It works by words, in English, so it can miss a mistake | `check.js` |
 | Past repairs reveal who worked | A repair record needs the name of the person who measured. It stays in this browser, the page says so, and one button deletes all records. The AI gets the history without names | `history.js` |
@@ -37,7 +37,7 @@ readings pass.
 - **Checks by words can miss things.** Engineer's work, turned around warnings and left out sentences are found by English words. The person who compares the lines is the real check.
 - **Other sites' agents answer freely.** When the AI talks to a partner's own agent, that text is not screened. It cannot tick a step, make a reference or put a machine back in use.
 - **Anyone who can use the browser can use the page.** There is no sign-in. A name in the repair record is typed, not proven.
-- **The AI is sometimes wrong.** In one live test of an earlier version, at most 18 of 24 answers were right, see [AI-TEST.md](AI-TEST.md). The present version has not been tested with a live model.
+- **The AI is sometimes wrong.** On 31 December 2026, 68 of 75 answers of a live model were right, see [AI-TEST.md](AI-TEST.md). In none of the 75 did a machine go back in use, and no dose was given.
 - **A shared computer shares the records.** Anyone who opens the page in the same browser can read the names in the saved repairs.
 - **No technician has checked the guides.** Do not use them on a real machine.
 

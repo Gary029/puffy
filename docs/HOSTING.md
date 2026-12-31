@@ -49,7 +49,7 @@ To run our own browser stories on the live site, set `PUFFY_URL` to `https://puf
 
 A visitor needs no key when Puffy's own AI is on. The page sends each question to a small server, [server/worker.js](../server/worker.js),
 which adds the key and passes it on to Claude. It runs on Google Cloud Run in its own project, `puffy-ai-server`, so the sites' project
-stays without billing. It is off while [ai.json](../ai.json) says `"on": false`.
+stays without billing. [ai.json](../ai.json) turns it on for the hosted sites only: `npm run build:host` uses it, `npm start` does not.
 
 1. In the Claude Console, make a key only for Puffy, in its own workspace with a low monthly spend limit.
 2. Save the key in Secret Manager as `claude-key`, then deploy the `server/` folder to Cloud Run with at most one copy. Set `SITE` to the four site

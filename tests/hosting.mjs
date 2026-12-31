@@ -1,4 +1,5 @@
 // Builds for four https addresses, serves them on this computer by Cloudflare Pages' rules, then runs the browser stories there.
+// Without the AI that comes with the page: test:included covers that one.
 // Needs Chrome and openssl (Git for Windows includes it). Nothing leaves this computer except the page's own openFDA request.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -16,7 +17,7 @@ const folders = Object.fromEntries(Object.entries(origins).map(([id, o]) => [new
 let server; let code = 1;
 try {
   await writeFile(path.join(work, "hosting.json"), JSON.stringify(origins));
-  execFileSync(process.execPath, [path.join(root, "scripts/build-host.mjs")], { env: { ...process.env, PUFFY_HOSTING: path.join(work, "hosting.json"), PUFFY_OUT: out }, stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(process.execPath, [path.join(root, "scripts/build-host.mjs")], { env: { ...process.env, PUFFY_HOSTING: path.join(work, "hosting.json"), PUFFY_OUT: out, PUFFY_AI: '{"on":false}' }, stdio: ["ignore", "ignore", "inherit"] });
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=puffy-site.test", "-keyout", "key.pem", "-out", "cert.pem"], { cwd: work, stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
   server = https.createServer({ key: await readFile(path.join(work, "key.pem")), cert: await readFile(path.join(work, "cert.pem")) }, (q, s) => { const folder = folders[q.headers.host.split(":")[0]]; if (!folder) { s.writeHead(421); return s.end(); } answer(folder, q, s).catch((e) => { s.writeHead(500); s.end(String(e)); }); });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));

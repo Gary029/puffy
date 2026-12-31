@@ -14,9 +14,9 @@ const OUT = process.env.PUFFY_OUT || at("dist");
 const swap = (source, from, to) => { if (source.split(from).length !== 2) throw new Error(`Expected exactly one: ${String(from).slice(0, 60)}`); return source.replace(from, () => to); };
 // The AI every site opens with. A visitor adds their own key, and can pick another provider in the settings.
 const AI = { router: "https://generativelanguage.googleapis.com/v1beta/openai", model: "models/gemini-3.8-flash" };
-// The AI that comes with our four pages: Claude, through the small server in server/. It is off until ai.json says "on": true and gives the server's address.
+// The AI that comes with our four pages: Claude, through the small server in server/. ai.json turns it on for the hosted build. The server only answers our own addresses, so a copy on your computer has it off.
 const included = JSON.parse(process.env.PUFFY_AI || await readFile(at("ai.json"), "utf8"));
-const INCLUDED = included.on && included.url ? included : null;
+const INCLUDED = included.on && included.url && (process.env.PUFFY_AI || process.env.PUFFY_ORIGINS) ? included : null;
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 // Puffy's chat sits in a speech bubble: no frame of its own, small until someone talks. It must come after the toolkit's styles.

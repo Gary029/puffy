@@ -28,5 +28,6 @@ export function serve(env, port, host) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { SITE, MODEL, OPEN_UNTIL, PORT = 8080 } = process.env; const ANTHROPIC_API_KEY = (process.env.ANTHROPIC_API_KEY || "").replace(/[^\x21-\x7e]/g, ""); // a pasted key can bring a line end with it
-  await serve({ SITE, MODEL, OPEN_UNTIL, ANTHROPIC_API_KEY, METER: meter() }, PORT); console.log("Puffy's AI server is ready.");
+  if (Number(process.env.VISITOR_LIMIT) > 0) LIMITS.visitor = Number(process.env.VISITOR_LIMIT); // our own test asks more than one visitor may
+  await serve({ SITE, MODEL, OPEN_UNTIL, ANTHROPIC_API_KEY, METER: meter() }, PORT); console.log(`Puffy's AI server is ready. ${ANTHROPIC_API_KEY ? ANTHROPIC_API_KEY.startsWith("sk-ant-") && ANTHROPIC_API_KEY.length > 80 ? "The key has the right form." : `The key looks wrong: ${ANTHROPIC_API_KEY.length} characters${ANTHROPIC_API_KEY.startsWith("sk-ant-") ? "" : ", and it does not start with sk-ant-"}.` : "It has no key."}`); // never the key itself
 }

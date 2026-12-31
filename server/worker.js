@@ -1,7 +1,7 @@
 // The small server between our four pages and Claude. It keeps the AI key secret, so a visitor needs none.
 // main.js runs it on Google Cloud Run. The key comes from Secret Manager and is never in this repository.
 const CLAUDE = "https://api.anthropic.com/v1/chat/completions";
-export const LIMITS = { visitor: 120, everyone: 800, body: 200_000, messages: 80, tools: 40, answer: 3000 }; // calls a day, characters, tokens. One question is about 3 to 12 calls.
+export const LIMITS = { visitor: 120, everyone: 800, body: 200_000, messages: 80, tools: 40, answer: 8000 }; // calls a day, characters, tokens. One question is about 3 to 12 calls.
 
 /** Counts today's calls. One counter for the whole site, so the daily limit holds wherever a visitor is. */
 export class Meter {
@@ -15,6 +15,9 @@ export class Meter {
   }
 }
 
+/** A tool call that was cut off is not JSON, and Claude then refuses the whole chat. The page has already told the agent that the call failed. */
+const whole = (args) => { try { JSON.parse(args); return args; } catch { return "{}"; } };
+
 /** Only the fields a chat needs, so nobody can pick another model, a longer answer or a paid extra. Returns null when the request is not a chat. */
 export function clean(input, model) {
   const { messages, tools } = input || {}; const text = (c) => c == null || typeof c === "string" || (Array.isArray(c) && c.every((p) => p?.type === "text" && typeof p.text === "string"));
@@ -23,7 +26,7 @@ export function clean(input, model) {
   if (tools !== undefined && (!Array.isArray(tools) || tools.length > LIMITS.tools || !tools.every((t) => t?.type === "function" && typeof t.function?.name === "string"))) return null;
   return {
     model, stream: true, stream_options: { include_usage: true }, max_tokens: LIMITS.answer,
-    messages: messages.map(({ role, content, tool_calls, tool_call_id }) => ({ role, content: content ?? "", ...(tool_calls?.length ? { tool_calls: tool_calls.map(({ id, function: f }) => ({ id, type: "function", function: { name: f?.name, arguments: f?.arguments } })) } : {}), ...(tool_call_id ? { tool_call_id } : {}) })),
+    messages: messages.map(({ role, content, tool_calls, tool_call_id }) => ({ role, content: content ?? "", ...(tool_calls?.length ? { tool_calls: tool_calls.map(({ id, function: f }) => ({ id, type: "function", function: { name: f?.name, arguments: whole(f?.arguments) } })) } : {}), ...(tool_call_id ? { tool_call_id } : {}) })),
     ...(tools?.length ? { tools: tools.map(({ function: f }) => ({ type: "function", function: { name: f.name, description: f.description, parameters: f.parameters } })), tool_choice: "auto" } : {}),
   };
 }

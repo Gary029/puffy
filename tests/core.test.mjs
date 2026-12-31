@@ -361,6 +361,8 @@ test("AI server: only Puffy's page is answered, the key stays inside and nothing
     assert.deepEqual(Object.keys(sent[0].body).sort(), ["max_tokens", "messages", "model", "stream", "stream_options"]); assert.equal(sent[0].body.model, "m"); assert.equal(sent[0].body.max_tokens, LIMITS.answer); assert.equal(sent[0].init.headers.Authorization, "Bearer secret-value");
     globalThis.fetch = async () => new Response('{"error":"secret-value is over its limit"}', { status: 400 }); const failed = await ask(good); assert.equal(failed.status, 502); assert.doesNotMatch(await failed.text(), /secret/);
   } finally { globalThis.fetch = real; }
+  const call = (args) => clean({ messages: [{ role: "assistant", content: "", tool_calls: [{ id: "1", type: "function", function: { name: "draft", arguments: args } }] }] }, "m").messages[0].tool_calls[0].function.arguments;
+  assert.equal(call('{"machine": "Neb'), "{}", "a call that was cut off must not break the chat"); assert.equal(call('{"a":1}'), '{"a":1}');
   assert.equal(clean({ messages: [] }, "m"), null); assert.equal(clean({ messages: [{ role: "root", content: "x" }] }, "m"), null);
 });
 
