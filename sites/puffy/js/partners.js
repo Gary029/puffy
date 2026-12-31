@@ -52,6 +52,7 @@ export class Partners {
       return connect.apply(this, args);
     };
     ActionBridgeClient.prototype.request = async function guarded(type, payload) {
+      if (type === "execute" && payload?.name === "request_part" && !this.popup) return { ok: false, reason: "A part is only requested in the partner's own window." }; // so a person has seen it
       const answer = await request.call(this, type, payload);
       if (type !== "execute") return answer;
       const kept = Partners.screen(new URL(this.url).origin, payload, answer);

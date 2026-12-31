@@ -1,5 +1,4 @@
 // Builds the four sites into dist/. Set PUFFY_ORIGINS for hosting; the default is local.
-import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -104,21 +103,6 @@ const csp = (site, peers) => [
   "connect-src 'self' https:", `frame-src 'self' ${SITES.filter((s) => s.id !== site.id).map((s) => ({ origin: ORIGINS[s.id] })).map((p) => p.origin).join(" ")}`.trim(), "object-src 'none'", "base-uri 'self'", "form-action 'self'",
 ].join("; ");
 
-/** Every script a page needs, found by following its imports. Named in the page, they load together instead of one after another. */
-async function scripts(out, page) {
-  const map = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(page)?.[1] ?? '{"imports":{}}').imports; const found = new Set();
-  const visit = async (file) => {
-    if (found.has(file)) return; found.add(file); const code = await text(path.join(out, file));
-    for (const [, name] of code.matchAll(/^\s*(?:import|export)\b(?:[^"';]*?\bfrom)?\s*["']([^"']+)["']/gm)) {
-      const key = Object.keys(map).find((k) => name === k || (k.endsWith("/") && name.startsWith(k))); const to = key ? map[key] + name.slice(key.length) : name;
-      if (to.startsWith(".")) await visit(path.posix.normalize(key ? to : path.posix.join(path.posix.dirname(file), to)));
-    }
-  };
-  for (const [, src] of page.matchAll(/<script type="module" src="([^"]+)"/g)) await visit(src);
-  for (const later of ["js/scene.js", "runtime/index.js"]) if (existsSync(path.join(out, later))) await visit(later); // the 3D machine and the chat start a moment later
-  return [...found];
-}
-
 async function buildSite(site, shared, mount, baseManifest) {
   const out = path.join(OUT, site.id); const src = at("sites", site.folder);
   const peers = site.partners ? SITES.filter((s) => s.id !== site.id && s.id !== "puffy").map((s) => ({ ...s, origin: ORIGINS[s.id], url: `${ORIGINS[s.id]}/${s.network}` })) : [];
@@ -174,8 +158,6 @@ async function buildSite(site, shared, mount, baseManifest) {
   await writeFile(path.join(out, `${site.network}.hocon`), network(site, shared, peers));
   const open = ["agent-manifest.json", `${site.network}.network.json`, "links.json", "agent-mcp.json", ".well-known/nsdeploy.json", ".well-known/nsdeploy-agent.json"];
   await writeFile(path.join(out, "_headers"), `/*\n  Content-Security-Policy: ${csp(site, peers)}\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n${open.map((f) => `/${f}\n  Access-Control-Allow-Origin: *\n`).join("")}/runtime/sandbox-worker.js\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'\n`);
-  const html = await text(path.join(out, "index.html")); const first = html.indexOf('<script type="module"');
-  await writeFile(path.join(out, "index.html"), html.slice(0, first) + (await scripts(out, html)).map((f) => `<link rel="modulepreload" href="${f}">\n`).join("") + html.slice(first));
   const run = promisify(execFile);
   try {
     const { stdout, stderr } = await run(process.execPath, [path.join(kit, "scripts/build_network.mjs"), path.join(out, `${site.network}.hocon`), "--manifest", path.join(out, "agent-manifest.json")]);

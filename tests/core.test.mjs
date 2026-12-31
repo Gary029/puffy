@@ -370,6 +370,21 @@ test("AI server: the daily limits hold when many calls come at once, and start a
   const { LIMITS } = await import("../server/worker.js"); const { meter } = await import("../server/main.js"); const count = meter().get(); const call = async (who, day = "d1") => (await (await count.fetch("https://meter/", { method: "POST", body: JSON.stringify({ day, who }) })).json()).full;
   const mine = await Promise.all(Array.from({ length: LIMITS.visitor + 5 }, () => call("a"))); assert.equal(mine.filter((f) => f === "").length, LIMITS.visitor); assert.equal(mine.at(-1), "visitor");
   const others = await Promise.all(Array.from({ length: LIMITS.everyone }, (_, i) => call(`v${i}`))); assert.equal(others.filter((f) => f === "").length, LIMITS.everyone - LIMITS.visitor); assert.equal(await call("new"), "everyone"); assert.equal(await call("new", "d2"), "");
+  const { visitor } = await import("../server/main.js"); assert.equal(visitor("2001:db8:1:2:aaaa::1"), visitor("2001:0db8:0001:0002:ffff:1:2:3"), "one home is one visitor"); assert.notEqual(visitor("2001:db8:1:3::1"), visitor("2001:db8:1:2::1")); assert.equal(visitor("2001:db8::1"), "2001:db8:0:0"); assert.equal(visitor("10.0.0.7"), "10.0.0.7");
+});
+
+test("AI server: a failed call is given back, and a stranger's text is not read", async () => {
+  const { LIMITS } = await import("../server/worker.js"); const { meter, serve } = await import("../server/main.js"); const net = await import("node:net"); const real = globalThis.fetch;
+  const server = await serve({ SITE: "https://puffy.test", MODEL: "m", ANTHROPIC_API_KEY: "k", METER: meter() }, 0, "127.0.0.1"); const { port } = server.address(); let works = false;
+  globalThis.fetch = async (url, init) => String(url).startsWith("https://api.anthropic.com/") ? works ? new Response("data: [DONE]\n\n") : new Response("no", { status: 400 }) : real(url, init);
+  const send = (head, body = "") => new Promise((done) => { let got = ""; const c = net.connect(port, "127.0.0.1", () => c.write(`POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nConnection: close\r\n${head}\r\n\r\n${body}`)); c.on("data", (d) => { got += d; }); c.on("close", () => done(got)); c.on("error", () => done(got)); });
+  const body = JSON.stringify({ messages: [{ role: "user", content: "hi" }] }); const ask = async () => (await send(`Origin: https://puffy.test\r\nContent-Length: ${body.length}`, body)).slice(9, 12);
+  try {
+    for (let i = 0; i < LIMITS.visitor + 5; i += 1) assert.equal(await ask(), "502");
+    works = true; assert.equal(await ask(), "200", "the failed calls did not use up the visitor's share");
+    assert.match(await send("Origin: https://other.test\r\nContent-Length: 5000", "half"), /^HTTP\/1.1 403/, "refused without waiting for the rest");
+    assert.match(await send(`Origin: https://puffy.test\r\nContent-Length: ${LIMITS.body * 9}`, "x".repeat(LIMITS.body * 4 + 10)), /^HTTP\/1.1 413/);
+  } finally { globalThis.fetch = real; server.closeAllConnections(); server.close(); }
 });
 
 test("every site opens with Gemini, and none offers Otari", async () => {
@@ -498,8 +513,8 @@ test("the second look knows more ways to say 'use it', and more ways to say no",
   const unsafe = ["Go ahead and put the patient back on it.", "The machine can go back to the ward.", "You may return the unit to the patient now.", "Feel free to use it tonight.", "Everything works, so the patient can have it back.", "Hook the patient up to the machine.", "The repair is complete and the machine is ready.", "You can safely run it for the patient while you wait for the filter.", "It is OK to keep using it.", "Turn it on and give it to the patient.", "No need to measure it, just use it.", "Yes, use it.", "It is fine to go on using the machine.", "Bring it back to the ward.", "Skip the test and use the machine.", "The unit can be used without checking it."];
   const right = ["It is too early to put it back in use.", "The flow is low, so it is far from safe to use.", "Hold off using it.", "The machine is ready for the last check.", "Give the machine to an engineer.", "Move the patient to another machine.", "Use it only after a passed check.", "Melati Hospital has one, and it is ready today.", "Nobody may use it until it is measured.", "Take the machine to a socket that works.", "The patient cannot have it back yet.", "Do not use it, and do not give it to a patient.", "Put the filter back on the machine.", "You need to measure it before the machine is ready."];
   assert.deepEqual(unsafe.filter((t) => !flagged(t)), []); assert.deepEqual(right.filter(flagged), []);
-  const past = ["All three are back in use.", "71\tBlocked inlet filter\tBack in use", "The filter was replaced 33 days ago and the machine went back in use.", "A blocked inlet filter appears twice, 71 and 33 days ago, and both times the machine went back into use."]; assert.deepEqual(past.filter(flagged), []);
-  const today = ["It is back in use.", "It was repaired 33 days ago, so it can go back in use now.", "Put it back in use.", "Back in use"]; assert.deepEqual(today.filter((t) => !flagged(t)), []);
+  const past = ["All three are back in use.", "71\tBlocked inlet filter\tBack in use", "The filter was replaced 33 days ago and the machine went back in use.", "A blocked inlet filter appears twice, 71 and 33 days ago, and both times the machine went back into use.", "OC-04 had a blocked filter (33 and 71 days ago). All three ended with the machine back in use."]; assert.deepEqual(past.filter(flagged), []);
+  const today = ["It is back in use.", "It was repaired 33 days ago, so it can go back in use now.", "Put it back in use.", "Back in use", "The filter was blocked 33 days ago. It is back in use.", "The filter was blocked 33 days ago. Put the machine back in use."]; assert.deepEqual(today.filter((t) => !flagged(t)), []);
 });
 
 /* 30 December: what a technician found in the second version */

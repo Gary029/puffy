@@ -7,8 +7,9 @@ export const LIMITS = { visitor: 120, everyone: 800, body: 200_000, messages: 80
 export class Meter {
   constructor(state) { this.storage = state.storage; }
   async fetch(request) {
-    const { day, who } = await request.json(); let today = await this.storage.get("today");
+    const { day, who, back } = await request.json(); let today = await this.storage.get("today");
     if (today?.day !== day) today = { day, total: 0, by: {} };
+    if (back) { if (today.by[who]) { today.total -= 1; today.by[who] -= 1; await this.storage.put("today", today); } return Response.json({ full: "" }); } // Claude did not answer, so the call does not count
     const mine = today.by[who] || 0; const full = today.total >= LIMITS.everyone ? "everyone" : mine >= LIMITS.visitor ? "visitor" : "";
     if (!full) { today.total += 1; today.by[who] = mine + 1; await this.storage.put("today", today); }
     return Response.json({ full });
@@ -48,10 +49,11 @@ export default {
     let body = null; try { body = clean(JSON.parse(raw), env.MODEL); } catch { /* not JSON */ }
     if (!body) return refuse(400, "Puffy's own AI could not read that.");
     const day = new Date().toISOString().slice(0, 10); const who = await code(day, request.headers.get("X-Visitor") || "unknown");
-    const { full } = await (await env.METER.get(env.METER.idFromName("puffy")).fetch("https://meter/", { method: "POST", body: JSON.stringify({ day, who }) })).json();
+    const count = async (back) => (await (await env.METER.get(env.METER.idFromName("puffy")).fetch("https://meter/", { method: "POST", body: JSON.stringify({ day, who, back }) })).json()).full; const full = await count();
     if (full) return refuse(429, full === "visitor" ? "You have used today's share of Puffy's own AI." : "Puffy's own AI is used up for today. Everyone who visits shares it.");
-    let reply; try { reply = await fetch(CLAUDE, { method: "POST", signal: request.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.ANTHROPIC_API_KEY}` }, body: JSON.stringify(body) }); } catch { return refuse(502, "Puffy could not reach its AI. Try again in a minute."); }
+    let reply; try { reply = await fetch(CLAUDE, { method: "POST", signal: request.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.ANTHROPIC_API_KEY}` }, body: JSON.stringify(body) }); } catch { if (!request.signal.aborted) await count(true); return refuse(502, "Puffy could not reach its AI. Try again in a minute."); }
     if (reply.ok) return new Response(reply.body, { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
+    await count(true);
     console.warn(`Claude answered ${reply.status}: ${(await reply.text()).slice(0, 300)}`); // for the owner's log only
     return refuse(502, reply.status === 429 || reply.status === 529 ? "Puffy's AI is busy. Try again in a minute." : "Puffy's own AI is not answering now.");
   },

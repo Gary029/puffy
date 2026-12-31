@@ -47,7 +47,7 @@ export class FleetView {
 
   static draw(app) {
     const list = machines(FleetView.benches(app)); const mine = own.get(); const worst = list.filter((r) => r.level < 2).length;
-    $("#fleet-about").textContent = `${list.length} machines. ${worst === 0 ? "None needs work now." : worst === 1 ? "1 needs work." : `${worst} need work.`} ${mine ? `The readings are from your own file, up to ${new Date(Math.max(...mine.map((m) => m.end))).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}, and stay in this browser.` : "The readings and dates are made up."} The dashed line is the limit, over the last 30 days.`;
+    $("#fleet-about").textContent = `${list.length} machines. ${worst === 0 ? "None needs work now." : worst === 1 ? "1 needs work." : `${worst} need work.`} ${mine ? `The readings are from your own file, up to ${new Date(Math.max(...mine.map((m) => m.end))).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}, and the file stays in this browser.` : "The readings and dates are made up."} The dashed line is the limit, over the last 30 days.`;
     const found = list.filter((r) => r.unit.toLowerCase().includes(FleetView.find)); const shown = FleetView.whole || FleetView.find ? found : found.slice(0, FEW);
     $("#fleet-search").hidden = list.length <= FEW; const more = $("#fleet-more"); more.hidden = Boolean(FleetView.find) || list.length <= FEW; more.textContent = FleetView.whole ? "Show fewer" : `Show all ${list.length} machines`;
     $("#fleet-none").hidden = found.length > 0;
@@ -71,7 +71,7 @@ export class FleetView {
     $("#records-delete").onclick = async () => { if (await app.dialog("Delete the saved repairs?", [el("p", { textContent: "Every repair saved in this browser is deleted, also the names in it. This cannot be undone. A repair that is still open goes on, without the names. Save the spreadsheet first if you need the records." })], "Delete them", "Keep them")) { History.clear(app.machine); FleetView.draw(app); $("#records-title").focus(); } };
   }
 
-  /** The hospital's own readings, from a spreadsheet. Nothing leaves the browser. */
+  /** The hospital's own readings, from a spreadsheet. The file stays in the browser. The AI gets names and the latest readings when someone asks it about the machines. */
   static add(app) {
     const box = el("dialog", { className: "ask" }); box.setAttribute("aria-labelledby", "own-title"); const file = el("input", { type: "file", accept: ".csv,text/csv", id: "fleet-file" }); const error = el("p", { className: "notice", role: "alert", hidden: true });
     const fail = (text) => { error.textContent = text; error.hidden = false; };
@@ -80,7 +80,7 @@ export class FleetView {
       try { const { fleet, skipped } = fleetFrom(await file.files[0].text()); if (!own.set(fleet)) { fail("This browser does not let the page keep the file."); return; } box.close(); FleetView.draw(app); if (skipped) $("#fleet-about").textContent += ` ${skipped} ${skipped === 1 ? "row was" : "rows were"} left out, because the date or a number could not be read.`; $("#fleet-title").focus(); } catch (e) { fail(e.message); }
     };
     box.append(el("h2", { id: "own-title", tabIndex: -1, autofocus: true, textContent: "Use your own readings" }),
-      el("p", { textContent: "Save your spreadsheet as CSV, with one row for each machine and day: machine, date, pressure in kPa, oxygen in %. Write dates as 2026-12-30 or 30/12/2026, day first. A column \"last check\" or \"last service\" is optional. The guide and the limits fit one 5 L/min oxygen machine, so compare them with your own manual. The file stays in this browser." }),
+      el("p", { textContent: "Save your spreadsheet as CSV, with one row for each machine and day: machine, date, pressure in kPa, oxygen in %. Write dates as 2026-12-30 or 30/12/2026, day first. A column \"last check\" or \"last service\" is optional. The guide and the limits fit one 5 L/min oxygen machine, so compare them with your own manual. The file stays in this browser. If you ask the AI about your machines, it gets their names and latest readings." }),
       el("label", { className: "file" }, "CSV file", file), error,
       el("div", { className: "row" }, el("button", { type: "button", className: "main", textContent: "Use this file", onclick: read }), el("button", { type: "button", className: "plain", textContent: "Get an example file", onclick: () => download("puffy-readings-example.csv", exampleCsv()) }), el("button", { type: "button", className: "plain", textContent: "Not now", onclick: () => box.close() })));
     box.addEventListener("close", () => box.remove()); document.body.append(box); box.showModal(); Clicks.moved();
