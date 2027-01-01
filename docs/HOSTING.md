@@ -56,6 +56,8 @@ stays without billing. [ai.json](../ai.json) turns it on for the hosted sites on
    addresses with commas between them. Every address missing there is refused.
 3. Put the server's address, ending in `/v1`, in `ai.json`, set `"on"` to `true`, then build and deploy the sites.
 
+When an agent's text changes, run `npm run build && npm run agents` and deploy `server/` again before the sites. The server refuses instructions that are not in `server/agents.json`, and `npm test` fails when the list is old.
+
 Try it on your own computer first: set `PUFFY_MODEL_KEY`, then `npm run test:ai -- --included`. It also says what the questions cost.
 
 Limits, in `server/worker.js`: 120 AI calls a day for one visitor and 800 for everyone. One question is about 3 to 12 calls. The count starts
